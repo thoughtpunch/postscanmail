@@ -1,0 +1,245 @@
+"""Sync: pull every item from the API, download files, OCR, file into folders, index."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+from urllib.parse import urlsplit
+import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+from . import archive
+from .api import PostScanMailClient
+from .config import Settings
+from .store import Store
+
+log = logging.getLogger("postscanmail.sync")
+
+
+@dataclass
+class SyncReport:
+    seen: int = 0
+    new: int = 0
+    downloaded: int = 0
+    ocr: int = 0
+    new_ids: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+
+def _revision(rec):
+    # Provider signatures rotate; their query parameters carry no revision information.
+    return (rec.get("pdf_metadata"), rec.get("sender_name"), rec.get("address_id"),
+            tuple(urlsplit(rec.get(k) or "").path for k in ("cover_image", "pdf_content")))
+
+
+def _census(client):
+    for attempt in range(3):
+        try:
+            records = list(client.iter_items("desc"))
+            for rec in records:
+                if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", str(rec["mail_id"])):
+                    raise ValueError("Invalid provider item identity")
+                received = (rec.get("pdf_metadata") or {}).get("received_at")
+                if received and not re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", str(received)):
+                    raise ValueError("Invalid provider date")
+            return records
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+
+
+def _write_text(path, text):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    tmp.replace(path)
+
+
+def process_item(client: PostScanMailClient, store: Store, s: Settings, rec: dict[str, Any], *, ocr: bool = True, force: bool = False) -> dict[str, Any]:
+    """Download cover + PDF, extract text, write meta, link by sender, index. Idempotent."""
+    mail_id = str(rec["mail_id"])
+    dest = archive.item_dir(s.mail_dir, rec)
+    dest.mkdir(parents=True, exist_ok=True)
+    row = store.get(mail_id)
+    out: dict[str, Any] = {"mail_id": mail_id, "downloaded": False, "ocr": False}
+
+    archive.write_meta(dest, rec)
+    archive.link_by_sender(s.by_sender_dir, rec, dest)
+
+    cover = dest / "cover.jpg"
+    if rec.get("cover_image") and (force or not cover.is_file()):
+        client.download(rec["cover_image"], cover)
+
+    pdf = dest / "scan.pdf"
+    if rec.get("pdf_content") and (force or not pdf.is_file()):
+        client.download(rec["pdf_content"], pdf)
+        out["downloaded"] = True
+
+    fields: dict[str, Any] = {
+        "dir": str(dest.relative_to(s.data_dir)),
+        "cover_path": str(cover) if cover.is_file() else None,
+        "pdf_path": str(pdf) if pdf.is_file() else None,
+    }
+
+    text_file = dest / "text.txt"
+    fingerprint = dest / ".ocr-sha256"
+    digest = ""
+    if pdf.is_file():
+        with pdf.open("rb") as handle:
+            digest = hashlib.file_digest(handle, "sha256").hexdigest()
+    changed = fingerprint.is_file() and fingerprint.read_text().strip() != digest
+    need_text = pdf.is_file() and ocr and (changed or (out["downloaded"] and not fingerprint.is_file()) or not text_file.is_file() or not (row and row["text_chars"]))
+    if need_text:
+        text, engine = archive.extract_text(pdf)
+        text = archive.clean_text(text)
+        _write_text(text_file, text)
+        fields.update(text_path=str(text_file), text_chars=len(text.strip()), ocr_engine=engine, pages=archive.pdf_pages(pdf))
+        out["ocr"] = engine != "pdftotext"
+    elif text_file.is_file():
+        fields.update(text_path=str(text_file), text_chars=len(text_file.read_text(errors="replace").strip()))
+        if row and not row["pages"]:
+            fields["pages"] = archive.pdf_pages(pdf) if pdf.is_file() else None
+
+    if ocr and pdf.is_file() and text_file.is_file():
+        if not fingerprint.is_file() or fingerprint.read_text().strip() != digest:
+            _write_text(fingerprint, digest)
+    store.set_files(mail_id, **fields)
+    store.reindex_fts(mail_id)
+    return out
+
+
+def _sync_locked(
+    client: PostScanMailClient,
+    store: Store,
+    s: Settings,
+    *,
+    ocr: bool = True,
+    force: bool = False,
+    reconcile_files: bool = False,
+    changed_only: bool = False,
+    metadata_only: bool = False,
+    on_inventory: Callable[[SyncReport, set[str]], None] | None = None,
+    workers: int = 4,
+    limit: int | None = None,
+    progress: Callable[[str], None] | None = None,
+) -> SyncReport:
+    report = SyncReport()
+    say = progress or (lambda m: None)
+    s.mail_dir.mkdir(parents=True, exist_ok=True)
+
+    records = _census(client)
+    report.seen = len(records)
+    candidates = []
+    refresh = set()
+    # Keep the last complete provider census distinct from the historical archive.
+    store.db.execute("CREATE TABLE IF NOT EXISTS provider_inventory(mail_id TEXT PRIMARY KEY)")
+    store.db.execute("CREATE TABLE IF NOT EXISTS media_revision(mail_id TEXT PRIMARY KEY, revision TEXT, checked REAL)")
+    revisions = {}
+    for rec in records:
+        key = str(rec["mail_id"])
+        row = store.get(key)
+        revision = hashlib.sha256(json.dumps(_revision(rec), sort_keys=True).encode()).hexdigest()
+        revisions[key] = revision
+        done = store.db.execute("SELECT revision,checked FROM media_revision WHERE mail_id=?", (key,)).fetchone()
+        changed = done is not None and done[0] != revision
+        if done is None and row and row["raw"]:
+            changed = _revision(json.loads(row["raw"])) != _revision(rec)
+        # Scatter revalidation of otherwise silent replacements over a month.
+        rotation = int(hashlib.sha256(key.encode()).hexdigest()[:8],16) % 28
+        due = reconcile_files and rotation == int(time.time() // 86400) % 28 and (
+            done is None or done[1] < time.time() - 86400)
+        if done is None and row and changed:
+            with store.db:
+                store.db.execute("INSERT OR IGNORE INTO media_revision VALUES(?,?,0)", (key,"pending"))
+        if changed or due:
+            refresh.add(key)
+        dest = archive.item_dir(s.mail_dir, rec)
+        missing_media = (
+            (bool(rec.get("pdf_content")) and not (dest / "scan.pdf").is_file())
+            or (bool(rec.get("cover_image")) and not (dest / "cover.jpg").is_file())
+            or (bool(rec.get("pdf_content")) and (not row or not row["text_chars"] or not (dest / "text.txt").is_file()))
+        )
+        if changed or due or done is None or missing_media:
+            candidates.append(rec)
+        if not row:
+            report.new += 1
+            report.new_ids.append(key)
+        store.upsert_item(rec)
+    with store.db:
+        store.db.execute("DELETE FROM provider_inventory")
+        store.db.executemany("INSERT INTO provider_inventory VALUES(?)", ((k,) for k in revisions))
+    if on_inventory is not None:
+        on_inventory(report, set(revisions))
+    if metadata_only:
+        return report
+    if changed_only:
+        records = candidates
+    say(f"{report.seen} items in account ({report.new} new); processing files")
+    if limit:
+        records = records[:limit]
+
+    # A fresh Store per worker: sqlite connections are not shared across threads.
+    def work(rec: dict[str, Any]) -> dict[str, Any]:
+        st = Store(s.db_path)
+        try:
+            key = str(rec["mail_id"])
+            result = process_item(client, st, s, rec, ocr=ocr, force=force or key in refresh)
+            with st.db:
+                st.db.execute("INSERT OR REPLACE INTO media_revision VALUES(?,?,?)", (key, revisions[key], time.time()))
+            return result
+        finally:
+            st.close()
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(work, r): r for r in records}
+        for fut in as_completed(futures):
+            rec = futures[fut]
+            done += 1
+            try:
+                res = fut.result()
+                report.downloaded += res["downloaded"]
+                report.ocr += res["ocr"]
+                if res["downloaded"] or res["ocr"]:
+                    say(f"[{done}/{len(records)}] {rec['mail_id']} {rec.get('sender_name') or ''}  dl={res['downloaded']} ocr={res['ocr']}")
+            except Exception as e:  # keep going; report at the end
+                safe_error = f"network download or local media processing failed ({type(e).__name__})"
+                msg = f"{rec['mail_id']}: {safe_error}"
+                report.errors.append(msg)
+                log.warning(msg)
+                say(f"[{done}/{len(records)}] ERROR {msg}")
+    return report
+
+
+def sync(client, store, s, **options):
+    lock = s.data_dir / ".sync.lock"
+    with lock.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return _sync_locked(client, store, s, **options)
+
+
+def reindex_all(store: Store, s: Settings) -> int:
+    n = 0
+    for row in store.db.execute("SELECT mail_id FROM items").fetchall():
+        store.reindex_fts(row["mail_id"])
+        n += 1
+    return n
+
+
+def load_meta(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text())

@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "postscanmail": {
+      "command": "/Users/YOU/.local/bin/uv",
+      "args": [
+        "run",
+        "--directory",
+        "/path/to/postscanmail",
+        "postscanmail-mcp"
+      ]
+    }
+  }
+}

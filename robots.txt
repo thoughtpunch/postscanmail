@@ -1,0 +1,3 @@
+# robots.txt for documentation hosting of https://github.com/thoughtpunch/postscanmail
+User-agent: *
+Allow: /

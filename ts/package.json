@@ -1,0 +1,29 @@
+{
+  "name": "postscanmail",
+  "version": "0.1.0",
+  "description": "CLI, MCP server, and typed client for the PostScan Mail Virtual Mailbox API",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "psm": "./dist/cli.js",
+    "postscanmail-mcp": "./dist/mcp.js"
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "cli": "tsx src/cli.ts",
+    "mcp": "tsx src/mcp.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "@types/node": "^22"
+  }
+}

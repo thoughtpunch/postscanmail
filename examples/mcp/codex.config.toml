@@ -1,0 +1,7 @@
+# Add to ~/.codex/config.toml (or run:
+#   codex mcp add postscanmail -- uv run --directory /path/to/postscanmail postscanmail-mcp
+# )
+
+[mcp_servers.postscanmail]
+command = "uv"
+args = ["run", "--directory", "/path/to/postscanmail", "postscanmail-mcp"]

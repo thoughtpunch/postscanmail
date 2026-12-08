@@ -1,0 +1,84 @@
+[project]
+name = "postscanmail"
+version = "0.1.0"
+description = "Unofficial CLI, local OCR archive, and MCP server for PostScan Mail"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+  { name = "ThoughtPunch" },
+]
+keywords = [
+  "postscanmail",
+  "virtual-mailbox",
+  "mcp",
+  "model-context-protocol",
+  "ocr",
+  "sqlite",
+  "fts5",
+  "cli",
+  "claude",
+  "codex",
+  "antigravity",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: End Users/Desktop",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Communications",
+  "Topic :: Office/Business",
+  "Topic :: Text Processing :: Indexing",
+  "Topic :: Utilities",
+]
+dependencies = [
+  "click>=8.1",
+  "httpx>=0.27",
+  "mcp>=2.0,<3",
+  "rich>=13",
+]
+
+[project.urls]
+Homepage = "https://github.com/thoughtpunch/postscanmail"
+Repository = "https://github.com/thoughtpunch/postscanmail"
+Issues = "https://github.com/thoughtpunch/postscanmail/issues"
+Changelog = "https://github.com/thoughtpunch/postscanmail/blob/main/CHANGELOG.md"
+Roadmap = "https://github.com/thoughtpunch/postscanmail/blob/main/ROADMAP.md"
+Documentation = "https://github.com/thoughtpunch/postscanmail/tree/main/docs"
+
+[project.scripts]
+psm = "postscanmail.cli:entry"
+postscanmail-mcp = "postscanmail.mcp_server:main"
+
+[dependency-groups]
+dev = [
+  "coverage>=7.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/postscanmail"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"tools/vision_ocr.swift" = "postscanmail/vision_ocr.swift"
+
+[tool.coverage.run]
+source = ["postscanmail"]
+branch = false
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+exclude_also = [
+  "if __name__ == .__main__.:",
+]
