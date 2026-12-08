@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-23%20Tools%20%7C%204%20Prompts%20%7C%203%20Resources-14B8A6" alt="MCP Ready" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-25%20Tools%20%7C%204%20Prompts%20%7C%207%20Resources-14B8A6" alt="MCP Ready" /></a>
   <a href="docs/SLASH_COMMANDS.md"><img src="https://img.shields.io/badge/Clients-Claude%20%7C%20Codex%20%7C%20Antigravity-F59E0B" alt="Claude, Codex, and Antigravity" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail/ci.yml?label=CI" alt="CI" /></a>
 </p>
@@ -34,6 +34,8 @@ PostScan Mail publishes a REST API ([PostScanMail/api-docs](https://github.com/P
 - **3-tier OCR pipeline**: Reuses existing PDF text layers (`pdftotext`), falls back to native **Apple Vision** on macOS (`tools/vision_ocr.swift`, compiled on first run), and falls back to **Tesseract** everywhere else.
 - **RAG-ready retrieval + vision fallback**: `search_passages` returns the best-matching scanned pages with surrounding context; `view_mail_page` and `view_mail_cover` let multimodal agents visually inspect tables, checkboxes, handwriting, or blurry scans.
 - **Safety by design**: Atomic credential-free signed downloads, census integrity verification, `destructiveHint` MCP annotations on `shred_item` / `discard_item`, CLI confirmation prompts, and hard blocks against enabling account-wide `auto_shred` / `auto_discard` via MCP.
+- **5 configurable storage destinations**: Store archives locally (`local`/`file://`), on mounted NAS/SMB/NFS shares (`mnt://` with mount verification), over `ftp://`/`ftps://`, over `webdav://`/`webdavs://` (Nextcloud/Synology), or on `s3://` (AWS S3/R2/MinIO/B2) via `MAIL_STORAGE_PATH`.
+- **Draft 2020-12 JSON Schemas**: Formal schemas for physical mail items, mailing addresses, RAG passages, audit reports, automation rules, and storage configs—exposed via `schemas/`, `psm schema`, and MCP (`get_schema`, `psm://schemas/{name}`).
 - **First-class slash commands & skills**: Ships native MCP prompts, `.claude/commands/` for Claude Code, and `.agents/skills/` for Codex and Antigravity.
 
 ---
@@ -61,7 +63,8 @@ uv tool install --editable .
 
 **Environment options** (see [.env.example](.env.example)):
 - `POSTSCANMAIL_API_KEY` (or `PSM_API_KEY`): API key from the PostScan Mail Developer API dashboard.
-- `PSM_DATA_DIR`: Archive directory (defaults to `~/Documents/postscanmail` so iCloud Desktop & Documents sync keeps a backup).
+- `MAIL_STORAGE_PATH` (and optional `MAIL_STORAGE_ENGINE`): Archive destination — supports `local`/`file://`, `mnt://` (mounted NAS/external volumes), `ftp://`/`ftps://`, `webdav://`/`webdavs://`, and `s3://` (see [docs/STORAGE.md](docs/STORAGE.md)).
+- `PSM_DATA_DIR`: Local archive / cache directory (defaults to `~/Documents/postscanmail` for local mode, or `~/.cache/postscanmail` for remote storage backends).
 - `PSM_OCR_ENGINE`: Override automatic OCR selection (`vision` or `tesseract`).
 
 ---
@@ -112,10 +115,10 @@ Ready-to-copy configs for all clients live in [examples/mcp/](examples/mcp/), an
 
 | Category | Capabilities |
 | --- | --- |
-| **Offline Retrieval (12 read-only tools)** | `search_passages`, `search_mail`, `read_mail`, `read_mail_text`, `get_mail`, `list_mail`, `recent_mail`, `view_mail_page`, `view_mail_cover`, `mail_stats`, `list_senders`, `audit_mail` |
+| **Offline Retrieval, Storage & Schemas (14 read-only tools)** | `search_passages`, `search_mail`, `read_mail`, `read_mail_text`, `get_mail`, `list_mail`, `recent_mail`, `view_mail_page`, `view_mail_cover`, `mail_stats`, `list_senders`, `audit_mail`, `storage_info`, `get_schema` |
 | **Archive Sync (1 tool)** | `sync_mail(ocr, limit, force)` |
 | **Remote API Actions (10 tools)** | `open_items`, `cancel_open_items`, `rescan_item`, `cancel_rescan_item`, `shred_item` *(destructive)*, `cancel_shred_items`, `discard_item` *(destructive)*, `cancel_discard_items`, `list_automation_rules`, `set_automation_rule` *(destructive)* |
-| **Resources (3)** | `psm://stats`, `psm://mail/{mail_id}/text`, `psm://mail/{mail_id}/meta` |
+| **Resources (7)** | `psm://stats`, `psm://storage`, `psm://schemas`, `psm://schemas/{name}`, `psm://mail/{mail_id}/text`, `psm://mail/{mail_id}/meta`, `psm://mail/{mail_id}/schema-doc` |
 | **Prompts (4)** | `mail_digest`, `mail_triage`, `mail_search_qa`, `mail_audit` |
 
 ---
@@ -158,6 +161,14 @@ uv run psm senders                       # top senders by item count
 uv run psm stats                         # archive counts, date range, status breakdown
 uv run psm audit                         # scan quality, resolution bands, and held-item report
 uv run psm --json list -n 5              # machine-readable JSON for any command
+
+# Storage & JSON Schemas
+uv run psm storage info                  # inspect active MAIL_STORAGE_PATH engine & destination
+uv run psm storage check                 # verify mount health, FTP/WebDAV auth, or S3 bucket
+uv run psm storage push                  # mirror archived items to remote storage backend
+uv run psm schema list                   # list Draft 2020-12 JSON Schemas
+uv run psm schema show physical-mail     # print PhysicalMailItem schema (or mailing-address, bundle, ...)
+uv run psm schema item 100042            # output one item as a schema-conformant JSON document
 
 # Remote PostScan Mail API actions
 uv run psm api rules                     # inspect automation rules
@@ -220,7 +231,9 @@ uv run coverage report -m
 
 | Document | Contents |
 | --- | --- |
-| [docs/MCP.md](docs/MCP.md) | Complete MCP server reference (23 tools, 3 resources, 4 prompts, client configs) |
+| [docs/MCP.md](docs/MCP.md) | Complete MCP server reference (25 tools, 7 resources, 4 prompts, client configs) |
+| [docs/STORAGE.md](docs/STORAGE.md) | Configurable storage engines (`local`, `mnt`, `ftp`, `webdav`, `s3`) via `MAIL_STORAGE_PATH` |
+| [docs/SCHEMAS.md](docs/SCHEMAS.md) | Draft 2020-12 JSON Schemas for physical mail, addresses, passages, audits, rules & storage ([schemas/](schemas/)) |
 | [docs/SLASH_COMMANDS.md](docs/SLASH_COMMANDS.md) | Slash commands for Claude Code, Codex, Antigravity, and MCP clients |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, Mermaid data-flow diagram, SQLite schema, and safety invariants |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Daily `launchd` ingest, scan quality audit, status lifecycle, and physical mail triage |

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mailing-address.schema.json",
+  "title": "MailingAddress",
+  "description": "Virtual mailbox mailing address associated with received physical mail items.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "address_id"
+  ],
+  "properties": {
+    "address_id": {
+      "type": "string",
+      "description": "PostScan Mail address identifier (normalized from the live API's integer)."
+    },
+    "city": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Facility or recipient city."
+    },
+    "state": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "State, province, or region."
+    },
+    "postal_code": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ZIP or postal code."
+    },
+    "country": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Optional ISO country name or code."
+    }
+  }
+}

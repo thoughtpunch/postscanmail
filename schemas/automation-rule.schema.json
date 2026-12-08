@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/automation-rule.schema.json",
+  "title": "AutomationRule",
+  "description": "Per-user PostScan Mail account automation flags.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "user_full_name",
+    "auto_scan",
+    "auto_shred",
+    "auto_discard",
+    "auto_ai_summary"
+  ],
+  "properties": {
+    "user_full_name": {
+      "type": "string"
+    },
+    "auto_scan": {
+      "type": "boolean"
+    },
+    "auto_shred": {
+      "type": "boolean"
+    },
+    "auto_discard": {
+      "type": "boolean"
+    },
+    "auto_ai_summary": {
+      "type": "boolean"
+    },
+    "last_changed_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

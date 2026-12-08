@@ -1,0 +1,252 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/physical-mail.schema.json",
+  "title": "PhysicalMailItem",
+  "description": "Canonical JSON representation of a scanned physical mail item archived from PostScan Mail.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mail_id",
+    "address",
+    "ai_summary",
+    "archive"
+  ],
+  "properties": {
+    "mail_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,100}$",
+      "description": "Unique PostScan Mail item identifier."
+    },
+    "sender": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Sender name recognized on the envelope or scan."
+    },
+    "received_at": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Provider timestamp of the latest status change (not guaranteed physical delivery date)."
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Current physical lifecycle status (e.g. Scan Complete, Shred Pending, Shred Complete, Recycle Complete, Forward Complete)."
+    },
+    "folder": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Virtual mailbox folder name (e.g. Inbox)."
+    },
+    "assigned_user": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Mailbox recipient or assigned user."
+    },
+    "address": {
+      "$ref": "#/$defs/MailingAddress",
+      "description": "Mailing address metadata for this item."
+    },
+    "ai_summary": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Optional provider-generated AI summary bullets."
+    },
+    "ai_summary_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "has_pdf",
+        "has_cover",
+        "has_text"
+      ],
+      "properties": {
+        "dir": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Archive folder relative to data_dir."
+        },
+        "has_pdf": {
+          "type": "boolean"
+        },
+        "has_cover": {
+          "type": "boolean"
+        },
+        "has_text": {
+          "type": "boolean"
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "text_chars": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "ocr_engine": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "pdftotext",
+            "vision",
+            "tesseract",
+            null
+          ],
+          "description": "Text extraction engine used to populate text.txt."
+        }
+      }
+    },
+    "storage": {
+      "$ref": "#/$defs/StorageConfig",
+      "description": "Optional storage destination metadata where this item is archived."
+    },
+    "first_seen_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "$defs": {
+    "MailingAddress": {
+      "title": "MailingAddress",
+      "description": "Virtual mailbox mailing address associated with received physical mail items.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "address_id"
+      ],
+      "properties": {
+        "address_id": {
+          "type": "string",
+          "description": "PostScan Mail address identifier (normalized from the live API's integer)."
+        },
+        "city": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Facility or recipient city."
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "State, province, or region."
+        },
+        "postal_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "ZIP or postal code."
+        },
+        "country": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional ISO country name or code."
+        }
+      }
+    },
+    "StorageConfig": {
+      "title": "StorageConfig",
+      "description": "Configured storage engine and destination resolved from MAIL_STORAGE_PATH / MAIL_STORAGE_ENGINE.",
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "engine",
+        "path",
+        "local_cache_dir",
+        "remote",
+        "supports_symlinks",
+        "supported_engines"
+      ],
+      "properties": {
+        "engine": {
+          "type": "string",
+          "enum": [
+            "local",
+            "mnt",
+            "ftp",
+            "webdav",
+            "s3"
+          ],
+          "description": "Active storage backend engine (local, mnt, ftp, webdav, or s3)."
+        },
+        "path": {
+          "type": "string",
+          "description": "Configured destination path or credential-redacted URI."
+        },
+        "local_cache_dir": {
+          "type": "string",
+          "description": "Local directory holding index.db and staged OCR artifacts."
+        },
+        "remote": {
+          "type": "boolean",
+          "description": "True when archived files are mirrored to a remote destination (ftp, webdav, s3)."
+        },
+        "supports_symlinks": {
+          "type": "boolean",
+          "description": "Whether the destination natively preserves relative by-sender symlinks."
+        },
+        "supported_engines": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "local",
+              "mnt",
+              "ftp",
+              "webdav",
+              "s3"
+            ]
+          }
+        },
+        "endpoint_url": {
+          "type": "string",
+          "description": "Optional custom S3-compatible endpoint URL (redacted)."
+        },
+        "verified": {
+          "type": "boolean",
+          "description": "Present after running a live reachability or mount check."
+        }
+      }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-"""Configuration: API key, base URL, data directory, and signed-URL redaction."""
+"""Configuration: API key, base URL, storage engine/path, and signed-URL redaction."""
 
 from __future__ import annotations
 
@@ -8,7 +8,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from .storage import StorageBackend, StorageEngine, StorageSpec, _local_path_from_uri, build_storage, detect_engine
+
 DEFAULT_BASE_URL = "https://api.postscanmail.com/api/account-docs/v2"
+DEFAULT_DATA_DIR = "~/Documents/postscanmail"
+DEFAULT_REMOTE_CACHE_DIR = "~/.cache/postscanmail"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 USER_CONFIG_ENV = Path.home() / ".config" / "postscanmail" / ".env"
 _DOTENV_DISALLOWED_KEYS = frozenset({"PSM_BASE_URL"})
@@ -69,6 +73,12 @@ class Settings:
     api_key: str | None
     base_url: str
     data_dir: Path
+    storage_engine: StorageEngine = "local"
+    storage_path: str | None = None
+    storage_endpoint: str | None = None
+    storage_user: str | None = None
+    storage_password: str | None = None
+    storage_region: str | None = None
 
     @property
     def db_path(self) -> Path:
@@ -82,10 +92,51 @@ class Settings:
     def by_sender_dir(self) -> Path:
         return self.data_dir / "by-sender"
 
+    @property
+    def storage_spec(self) -> StorageSpec:
+        return StorageSpec(
+            engine=self.storage_engine,
+            raw_path=self.storage_path or str(self.data_dir),
+            local_cache_dir=self.data_dir,
+            endpoint_url=self.storage_endpoint,
+            username=self.storage_user,
+            password=self.storage_password,
+            region=self.storage_region,
+        )
+
+    def storage_backend(self) -> StorageBackend:
+        return build_storage(self.storage_spec)
+
 
 def settings() -> Settings:
     load_dotenv()
     api_key = os.environ.get("PSM_API_KEY") or os.environ.get("POSTSCANMAIL_API_KEY")
     base_url = (os.environ.get("PSM_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
-    data_dir = Path(os.environ.get("PSM_DATA_DIR") or "~/Documents/postscanmail").expanduser()
-    return Settings(api_key=api_key, base_url=base_url, data_dir=data_dir)
+
+    raw_storage_path = os.environ.get("MAIL_STORAGE_PATH")
+    explicit_engine = os.environ.get("MAIL_STORAGE_ENGINE")
+    env_data_dir = os.environ.get("PSM_DATA_DIR")
+
+    if raw_storage_path:
+        engine = detect_engine(raw_storage_path, explicit_engine)
+        if engine in ("local", "mnt"):
+            data_dir = _local_path_from_uri(raw_storage_path)
+        else:
+            data_dir = Path(env_data_dir or DEFAULT_REMOTE_CACHE_DIR).expanduser()
+        storage_path = raw_storage_path
+    else:
+        data_dir = Path(env_data_dir or DEFAULT_DATA_DIR).expanduser()
+        engine = detect_engine(str(data_dir), explicit_engine)
+        storage_path = str(data_dir)
+
+    return Settings(
+        api_key=api_key,
+        base_url=base_url,
+        data_dir=data_dir,
+        storage_engine=engine,
+        storage_path=storage_path,
+        storage_endpoint=os.environ.get("MAIL_STORAGE_ENDPOINT"),
+        storage_user=os.environ.get("MAIL_STORAGE_USER"),
+        storage_password=os.environ.get("MAIL_STORAGE_PASSWORD"),
+        storage_region=os.environ.get("MAIL_STORAGE_REGION"),
+    )

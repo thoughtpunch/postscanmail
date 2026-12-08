@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-passage.schema.json",
+  "title": "MailPassage",
+  "description": "Page-level FTS5 retrieval hit (RAG passage) from a scanned physical mail item.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "mail_id",
+    "page",
+    "text",
+    "rank"
+  ],
+  "properties": {
+    "mail_id": {
+      "type": "string"
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "1-based scanned PDF page number."
+    },
+    "sender": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "received_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "text": {
+      "type": "string",
+      "description": "OCR snippet around the matching terms."
+    },
+    "rank": {
+      "type": "number",
+      "description": "SQLite FTS5 BM25 relevance score (lower is better)."
+    }
+  }
+}

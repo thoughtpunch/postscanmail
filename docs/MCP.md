@@ -83,9 +83,9 @@ Use any stdio MCP configuration pointing to:
 
 ---
 
-## Tools (23)
+## Tools (25)
 
-### Local Archive Retrieval (Read-Only, Offline, Fast)
+### Local Archive Retrieval, Storage & Schemas (Read-Only, Offline, Fast)
 
 | Tool | Annotations | Description |
 | --- | --- | --- |
@@ -101,6 +101,8 @@ Use any stdio MCP configuration pointing to:
 | `mail_stats()` | `readOnlyHint` | Archive counts, date range, status breakdown, and data directory. |
 | `list_senders(limit=50)` | `readOnlyHint` | Senders ranked by total item count and latest status date. |
 | `audit_mail(low_ppi=100, thin_chars=300)` | `readOnlyHint` | Scan-quality and completeness report: missing PDFs/covers/text, thin OCR, envelope-only scans, resolution bands, and held items. |
+| `storage_info(verify=False)` | `readOnlyHint` | Return the active `MAIL_STORAGE_PATH` engine (`local`, `mnt`, `ftp`, `webdav`, `s3`), redacted destination, and cache dir; set `verify=True` to test connectivity/mount status. |
+| `get_schema(name="bundle")` | `readOnlyHint` | Return a Draft 2020-12 JSON Schema (`physical-mail`, `mailing-address`, `mail-passage`, `mail-audit`, `storage-config`, `automation-rule`, or `bundle`). |
 
 ### Archive Sync
 
@@ -125,13 +127,17 @@ Use any stdio MCP configuration pointing to:
 
 ---
 
-## Resources (3)
+## Resources (7)
 
 | URI | MIME Type | Description |
 | --- | --- | --- |
 | `psm://stats` | `application/json` | Live JSON archive statistics summary. |
+| `psm://storage` | `application/json` | Active storage engine & redacted destination configuration. |
+| `psm://schemas` | `application/json` | Catalog of all Draft 2020-12 JSON Schemas exposed by this server. |
+| `psm://schemas/{name}` | `application/schema+json` | Draft 2020-12 JSON Schema for a specific entity or `bundle`. |
 | `psm://mail/{mail_id}/text` | `text/plain` | Complete OCR text of a mail item (up to 10M chars). |
 | `psm://mail/{mail_id}/meta` | `application/json` | Item metadata and AI summary as formatted JSON. |
+| `psm://mail/{mail_id}/schema-doc` | `application/json` | Schema-conformant `PhysicalMailItem` JSON document (including nested `MailingAddress` and archive state). |
 
 ---
 
