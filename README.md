@@ -241,6 +241,34 @@ cd ts && pnpm install && pnpm run typecheck && pnpm run build
 
 ---
 
+## Related Projects & Prior Art
+
+### PostScan Mail Ecosystem
+- [PostScanMail/api-docs](https://github.com/PostScanMail/api-docs) — Official PostScan Mail Virtual Mailbox Account Docs v2 REST API specification.
+- [PostScanMail/api-examples](https://github.com/PostScanMail/api-examples) — Official Node.js, Python, and cURL API examples.
+- [PostScanMail/postman-collection](https://github.com/PostScanMail/postman-collection) — Official Postman collection for exploring PostScan Mail endpoints.
+- [Kendall-Lang/mailroom-router](https://github.com/Kendall-Lang/mailroom-router) — Phone mail scanner that routes physical mail to PostScan Mail, Anytime Mailbox, or iPostal1.
+
+### Virtual Mailbox CLIs, Archivers & Postal MCP Servers
+- [usiegj00/earthclassmail-mcp](https://github.com/usiegj00/earthclassmail-mcp) — MCP server for Earth Class Mail virtual mailboxes.
+- [csima/ecm-cli](https://github.com/csima/ecm-cli) — Terminal CLI for managing an Earth Class Mail virtual mailbox.
+- [yanokwa/BulkScanDownloader](https://github.com/yanokwa/BulkScanDownloader) — Command-line bulk scan downloader for Earth Class Mail.
+- [arbengine/mailbox-mcp](https://github.com/arbengine/mailbox-mcp) — Postal mail API and MCP server (`mailbox.bot`) giving AI agents a street address plus inbound/outbound mail.
+- [optimize-overseas/lob-mcp](https://github.com/optimize-overseas/lob-mcp) — MCP server for the Lob API to verify addresses and send physical letters, postcards, and checks.
+
+### Self-Hosted Document / Mail Archives & MCPs
+- [paperless-ngx/paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) — Open-source self-hosted document management system with OCR, tagging, and full-text search.
+- [clusterzx/paperless-ai](https://github.com/clusterzx/paperless-ai) — AI companion for Paperless-ngx with automated tagging, local OCR, cited Q&A, and MCP support.
+- Paperless-ngx MCP servers: [baruchiro/paperless-mcp](https://github.com/baruchiro/paperless-mcp), [barryw/PaperlessMCP](https://github.com/barryw/PaperlessMCP), [freeformz/paperless-ngx-mcp](https://github.com/freeformz/paperless-ngx-mcp), and [cubinet-code/paperless-ngx-mcp](https://github.com/cubinet-code/paperless-ngx-mcp).
+- [s1t5/mail-archiver](https://github.com/s1t5/mail-archiver) — Self-hosted email archiver with full-text search, export, and read-only MCP access.
+
+### USPS Informed Delivery & Physical Mail Automations
+- [moralmunky/Home-Assistant-Mail-And-Packages](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages) — Home Assistant integration extracting USPS Informed Delivery mail images and package counts.
+- [thejeffreystone/usps2mqtt](https://github.com/thejeffreystone/usps2mqtt) & [aneisch/informed-delivery-home-assistant](https://github.com/aneisch/informed-delivery-home-assistant) — IMAP-based USPS Informed Delivery bridges to MQTT and Home Assistant.
+- [taslim/usps-mail-alerts](https://github.com/taslim/usps-mail-alerts) — Automates reminders from USPS Informed Delivery digest emails.
+
+---
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
