@@ -1,5 +1,7 @@
 # MCP Server Reference
 
+> **Unofficial & Unaffiliated:** This MCP server is an independent community project and is in no way affiliated with or endorsed by PostScan Mail. We make no claim to the "PostScan Mail" trademark. For official API docs and examples to build your own integration, see [PostScanMail/api-docs](https://github.com/PostScanMail/api-docs), [PostScanMail/api-examples](https://github.com/PostScanMail/api-examples), and [PostScanMail/postman-collection](https://github.com/PostScanMail/postman-collection).
+
 `postscanmail-mcp` exposes your local OCR'd PostScan Mail archive and the PostScan Mail REST API over stdio using the [Model Context Protocol (MCP)](https://modelcontextprotocol.io).
 
 All local retrieval tools run **completely offline** against the SQLite + FTS5 archive (`~/Documents/postscanmail/index.db` or `$PSM_DATA_DIR/index.db`). Only `sync_mail` and the remote action tools contact the PostScan Mail API.
