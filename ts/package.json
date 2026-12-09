@@ -1,14 +1,15 @@
 {
-  "name": "postscanmail",
-  "version": "0.2.0",
-  "description": "CLI, MCP server, and typed client for the PostScan Mail Virtual Mailbox API",
+  "name": "@thoughtpunch/postscanmail-mcp",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Unofficial CLI, MCP server, and typed client for the PostScan Mail Virtual Mailbox API",
   "type": "module",
   "license": "MIT",
   "bin": {
     "psm": "./dist/cli.js",
     "postscanmail-mcp": "./dist/mcp.js"
   },
-  "files": ["dist"],
+  "files": ["dist", "LICENSE"],
   "scripts": {
     "build": "tsc",
     "cli": "tsx src/cli.ts",

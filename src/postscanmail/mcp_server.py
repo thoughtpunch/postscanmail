@@ -24,20 +24,20 @@ from . import schemas as schemamod
 from . import sync as syncmod
 from .api import PostScanMailClient
 from .config import Settings, settings
-from .store import Store, row_to_dict
+from .store import Store, resolve_media_path, row_to_dict
 
 server = MCPServer(
     "postscanmail",
-    title="PostScan Mail (Unofficial)",
+    title="Unofficial MCP Server for PostScan Mail",
     version=__version__,
-    website_url="https://github.com/thoughtpunch/postscanmail",
-    description="Unofficial MCP server to search, read, view, audit, sync, and manage a PostScan Mail virtual mailbox archive.",
+    website_url="https://github.com/thoughtpunch/postscanmail-mcp",
+    description="Unofficial MCP server to search, read, view, audit, sync, extract, and manage a PostScan Mail virtual mailbox archive.",
     instructions=(
         "Unofficial tools over the user's PostScan Mail virtual mailbox (physical mail, scanned to PDF and OCR'd into a local archive). "
         "Retrieval: search_passages finds the best-matching pages for a question (RAG-style); search_mail ranks whole items; "
         "read_mail returns one item's metadata plus full OCR text; view_mail_page and view_mail_cover return images of the "
         "actual scan when OCR is unclear; audit_mail reports scan quality, missing files, and items still held at the facility. "
-        "The archive is refreshed daily by a launchd job; call sync_mail if it may be stale. "
+        "The archive can be refreshed by a scheduled sync job; call sync_mail if it may be stale. "
         "Remote actions shred_item and discard_item are irreversible and physically destroy mail: call without confirmed_by_user "
         "first to preview the item, confirm the specific mail_id and sender with the user, then pass confirmed_by_user=True."
     ),
@@ -52,21 +52,15 @@ DESTRUCTIVE = ToolAnnotations(destructiveHint=True, idempotentHint=False)
 
 def _store() -> Store:
     _s.ensure_storage_ready()
-    return Store(_s.db_path)
+    return Store(_s.db_path, data_dir=_s.data_dir)
 
 
 def _client() -> PostScanMailClient:
     return PostScanMailClient(_s.api_key, _s.base_url)
 
 
-def _contained_file(raw_path: str | None) -> Path | None:
-    if not raw_path:
-        return None
-    root = _s.data_dir.resolve()
-    target = Path(raw_path).resolve()
-    if not target.is_relative_to(root) or not target.is_file():
-        return None
-    return target
+def _contained_file(raw_path: str | None, *, rel_dir: str | None = None) -> Path | None:
+    return resolve_media_path(_s.data_dir, raw_path, rel_dir=rel_dir)
 
 
 def _item(row) -> dict[str, Any]:
@@ -146,7 +140,7 @@ def read_mail_text(mail_id: str, max_chars: int = 20000) -> str:
         row = st.get(mail_id)
     finally:
         st.close()
-    text_path = _contained_file(row["text_path"]) if row is not None else None
+    text_path = _contained_file(row["text_path"], rel_dir=row["dir"]) if row is not None else None
     if text_path is None:
         raise ValueError(f"no text for {mail_id}; run sync_mail")
     limit = max(0, max_chars)
@@ -177,7 +171,7 @@ def read_mail(mail_id: str, max_chars: int = 40000) -> dict[str, Any]:
     if row is None:
         raise ValueError(f"{mail_id} is not in the local archive; run sync_mail")
     d = _item(row)
-    text_path = _contained_file(row["text_path"])
+    text_path = _contained_file(row["text_path"], rel_dir=row["dir"])
     text = text_path.read_text(errors="replace") if text_path is not None else ""
     limit = max(0, max_chars)
     d["text"] = text[:limit]
@@ -218,7 +212,7 @@ def view_mail_page(mail_id: str, page: int = 1, dpi: int = 110) -> Image:
         row = st.get(mail_id)
     finally:
         st.close()
-    pdf_path = _contained_file(row["pdf_path"]) if row is not None else None
+    pdf_path = _contained_file(row["pdf_path"], rel_dir=row["dir"]) if row is not None else None
     if pdf_path is None:
         raise ValueError(f"no PDF for {mail_id}; run sync_mail")
     if row["pages"] and not 1 <= page <= row["pages"]:
@@ -234,7 +228,7 @@ def view_mail_cover(mail_id: str) -> Image:
         row = st.get(mail_id)
     finally:
         st.close()
-    cover_path = _contained_file(row["cover_path"]) if row is not None else None
+    cover_path = _contained_file(row["cover_path"], rel_dir=row["dir"]) if row is not None else None
     if cover_path is None:
         raise ValueError(f"no cover image for {mail_id}")
     data = cover_path.read_bytes()
@@ -516,7 +510,11 @@ def mail_schema_doc_resource(mail_id: str) -> str:
         if row is None:
             raise ValueError(f"{mail_id} is not in the local archive; run sync_mail")
         ext = extractmod.get_extraction(_s, mail_id, store=st)
-        return json.dumps(schemamod.mail_item_document(row, _s.storage_backend().info(), extraction=ext), indent=2, default=str)
+        return json.dumps(
+            schemamod.mail_item_document(row, _s.storage_backend().info(), extraction=ext, data_dir=_s.data_dir),
+            indent=2,
+            default=str,
+        )
     finally:
         st.close()
 

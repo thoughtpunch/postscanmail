@@ -22,6 +22,20 @@ codex mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
 agy mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
 ```
 
+### PyPI (`uvx`) Installs
+
+If you prefer running straight from PyPI without cloning:
+
+```sh
+claude mcp add --scope user postscanmail -- uvx postscanmail-mcp
+codex mcp add postscanmail -- uvx postscanmail-mcp
+agy mcp add postscanmail -- uvx postscanmail-mcp
+```
+
+### Docker Installs
+
+See [examples/mcp/docker-mcp.json](../examples/mcp/docker-mcp.json) and [docs/DOCKER.md](DOCKER.md) for a hardened `--read-only` stdio container configuration.
+
 ### Claude Code (Source Checkout)
 
 Register globally across all projects (user scope):
@@ -95,7 +109,7 @@ Use any stdio MCP configuration pointing to:
 
 ---
 
-## Tools (25)
+## Tools (27)
 
 ### Local Archive Retrieval, Storage & Schemas (Read-Only, Offline, Fast)
 

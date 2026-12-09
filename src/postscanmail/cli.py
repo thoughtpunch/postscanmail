@@ -13,6 +13,7 @@ import httpx
 from rich.console import Console
 from rich.table import Table
 
+from . import __version__
 from . import audit as auditmod
 from . import extract as extractmod
 from . import schedule as sched
@@ -20,6 +21,7 @@ from . import schemas as schemamod
 from . import sync as syncmod
 from .api import AutomationName, PostScanMailClient, PostScanMailError
 from .config import Settings, redact_signed_urls, settings
+from .storage import MountStorageBackend
 from .store import Store, row_to_dict
 
 con = Console()
@@ -43,7 +45,7 @@ class Ctx:
     def store(self) -> Store:
         if self._store is None:
             self.s.ensure_storage_ready()
-            self._store = Store(self.s.db_path)
+            self._store = Store(self.s.db_path, data_dir=self.s.data_dir)
         return self._store
 
     def close(self) -> None:
@@ -63,7 +65,7 @@ pass_ctx = click.make_pass_decorator(Ctx)
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
 @click.option("--json", "json_out", is_flag=True, help="Machine-readable JSON output.")
-@click.version_option(package_name="postscanmail")
+@click.version_option(version=__version__, prog_name="psm")
 @click.pass_context
 def main(ctx: click.Context, json_out: bool) -> None:
     """PostScan Mail: sync, search and manage your virtual mailbox.
@@ -153,7 +155,9 @@ def show(ctx: Ctx, mail_id: str, show_text: bool) -> None:
         raise click.ClickException(f"{mail_id} not in local index; run `psm sync`")
     d = row_to_dict(row)
     if show_text and d.get("text_path"):
-        d["text"] = Path(d["text_path"]).read_text(errors="replace")
+        text_file = ctx.store.media_path(row, "text_path")
+        if text_file is not None:
+            d["text"] = text_file.read_text(errors="replace")
     if ctx.json:
         return ctx.out(d)
     for k in ("mail_id", "sender", "received_at", "status", "folder", "address_id", "pages", "text_chars", "ocr_engine", "pdf_path", "cover_path", "text_path"):
@@ -170,9 +174,10 @@ def show(ctx: Ctx, mail_id: str, show_text: bool) -> None:
 def text(ctx: Ctx, mail_id: str) -> None:
     """Print the OCR text of an item (for piping)."""
     row = ctx.store.get(mail_id)
-    if row is None or not row["text_path"]:
+    text_file = ctx.store.media_path(row, "text_path") if row is not None else None
+    if text_file is None:
         raise click.ClickException(f"no text for {mail_id}")
-    click.echo(Path(row["text_path"]).read_text(errors="replace"), nl=False)
+    click.echo(text_file.read_text(errors="replace"), nl=False)
 
 
 @main.command("open")
@@ -181,9 +186,10 @@ def text(ctx: Ctx, mail_id: str) -> None:
 def open_cmd(ctx: Ctx, mail_id: str) -> None:
     """Open the scanned PDF in the default viewer (macOS `open`)."""
     row = ctx.store.get(mail_id)
-    if row is None or not row["pdf_path"]:
+    pdf_file = ctx.store.media_path(row, "pdf_path") if row is not None else None
+    if pdf_file is None:
         raise click.ClickException(f"no PDF for {mail_id}")
-    subprocess.run(["open", row["pdf_path"]], check=False)
+    subprocess.run(["open", str(pdf_file)], check=False)
 
 
 @main.command()
@@ -269,6 +275,16 @@ def storage_check_cmd(ctx: Ctx) -> None:
     ctx.out(ctx.s.storage_backend().check())
 
 
+@storage.command("init-mount")
+@pass_ctx
+def storage_init_mount_cmd(ctx: Ctx) -> None:
+    """Write the .psm-volume-id sentinel onto a live mounted mnt:// share (idempotent)."""
+    backend = ctx.s.storage_backend()
+    if not isinstance(backend, MountStorageBackend):
+        raise click.ClickException("init-mount is only used with mnt:// or MAIL_STORAGE_ENGINE=mnt")
+    ctx.out(backend.init_mount())
+
+
 @storage.command("push")
 @pass_ctx
 def storage_push_cmd(ctx: Ctx) -> None:
@@ -319,7 +335,7 @@ def schema_item_cmd(ctx: Ctx, mail_id: str) -> None:
     if row is None:
         raise click.ClickException(f"{mail_id} not in local index; run `psm sync`")
     ext = extractmod.get_extraction(ctx.s, mail_id, store=ctx.store)
-    ctx.out(schemamod.mail_item_document(row, ctx.s.storage_backend().info(), extraction=ext))
+    ctx.out(schemamod.mail_item_document(row, ctx.s.storage_backend().info(), extraction=ext, data_dir=ctx.s.data_dir))
 
 
 @main.command("extract")

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-extraction.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/mail-extraction.schema.json",
   "title": "MailExtraction",
   "description": "Four-layer downstream extraction (observed, normalized, resolved, document) with USPS DMM enums and top-level plus per-field provenance.",
   "type": "object",
@@ -402,7 +402,7 @@
         "address": {
           "anyOf": [
             {
-              "$ref": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/postal-address.schema.json"
+              "$ref": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/postal-address.schema.json"
             },
             {
               "type": "null"

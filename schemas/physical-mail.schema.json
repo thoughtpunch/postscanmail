@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/physical-mail.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/physical-mail.schema.json",
   "title": "PhysicalMailItem",
   "description": "Canonical JSON representation of a scanned physical mail item archived from PostScan Mail.",
   "type": "object",
@@ -130,7 +130,7 @@
     "extraction": {
       "anyOf": [
         {
-          "$ref": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-extraction.schema.json"
+          "$ref": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/mail-extraction.schema.json"
         },
         {
           "type": "null"

@@ -102,6 +102,67 @@ class StoreTests(unittest.TestCase):
         self.assertEqual((st["items"], st["with_text"], st["pages"]), (3, 3, 3))
 
 
+class PortabilityTests(unittest.TestCase):
+    def test_relative_and_legacy_absolute_paths_survive_archive_move_and_local_state_dir(self):
+        import os
+        import shutil
+        from unittest import mock
+        from postscanmail import config, sync
+        from postscanmail.store import Store, resolve_media_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root_a = Path(tmp) / "host-archive"
+            root_b = Path(tmp) / "container-data"
+            state_dir = Path(tmp) / "local-state"
+            item_dir = root_a / "mail" / "2026" / "2026-11" / "99 Acme"
+            item_dir.mkdir(parents=True)
+            (item_dir / "meta.json").write_text('{"mail_id":"99","sender_name":"Acme"}')
+            (item_dir / "text.txt").write_text("Page one hello\fPage two world")
+            (item_dir / "scan.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
+
+            # Seed DB with legacy absolute path from root_a
+            s_a = config.Settings(api_key="k", base_url="https://api.postscanmail.com/api/account-docs/v2", data_dir=root_a)
+            st_a = Store(s_a.db_path, data_dir=root_a)
+            st_a.upsert_item(item("99", sender="Acme", received="2026-11-01 00:00:00"))
+            st_a.set_files(
+                "99",
+                dir="mail/2026/2026-11/99 Acme",
+                pdf_path=str(item_dir / "scan.pdf"),
+                text_path=str(item_dir / "text.txt"),
+                text_chars=29,
+                pages=2,
+            )
+            st_a.reindex_fts("99")
+            st_a.close()
+
+            # Move archive to root_b (simulating container /data mount) and separate state dir via PSM_LOCAL_STATE_DIR
+            shutil.move(str(root_a), str(root_b))
+            with mock.patch.dict(os.environ, {"PSM_DATA_DIR": str(root_b), "PSM_LOCAL_STATE_DIR": str(state_dir)}):
+                s_b = config.settings()
+            self.assertEqual(s_b.state_dir, state_dir)
+            self.assertEqual(s_b.db_path, state_dir / "index.db")
+            self.assertEqual(s_b.lock_path, state_dir / ".sync.lock")
+
+            # Open legacy DB moved into root_b — legacy absolute path must resolve inside root_b via rel_dir fallback
+            st_b = Store(root_b / "index.db", data_dir=root_b)
+            self.addCleanup(st_b.close)
+            self.assertEqual(st_b.page_text("99", 2), "Page two world")
+            self.assertIsNone(st_b.page_text("99", 99))
+            self.assertIsNone(resolve_media_path(root_b, None))
+            self.assertIsNone(resolve_media_path(root_b, "../escape.txt"))
+            # Missing text file returns None from page_text
+            st_b.set_files("99", text_path="mail/2026/2026-11/99 Acme/missing.txt")
+            self.assertIsNone(st_b.page_text("99", 1))
+
+            # Reindex normalizes paths to portable relative POSIX paths and preserves FTS
+            s_rel = config.Settings(api_key="k", base_url="https://api.postscanmail.com/api/account-docs/v2", data_dir=root_b)
+            self.assertEqual(sync.reindex_all(st_b, s_rel), 1)
+            row = st_b.get("99")
+            self.assertEqual(row["pdf_path"], "mail/2026/2026-11/99 Acme/scan.pdf")
+            self.assertEqual(row["text_path"], "mail/2026/2026-11/99 Acme/text.txt")
+            self.assertEqual([h.mail_id for h in st_b.search("world")], ["99"])
+
+
 class AuditTests(unittest.TestCase):
     def test_summary_flags_missing_and_held(self):
         from postscanmail.audit import AuditRow, summary

@@ -1,0 +1,63 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.thoughtpunch/postscanmail-mcp",
+  "title": "Unofficial MCP Server for PostScan Mail",
+  "description": "Unofficial CLI, local OCR archive, and MCP server to search, read, view, audit, extract, and manage PostScan Mail.",
+  "repository": {
+    "url": "https://github.com/thoughtpunch/postscanmail-mcp",
+    "source": "github"
+  },
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "postscanmail-mcp",
+      "version": "0.3.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "POSTSCANMAIL_API_KEY",
+          "description": "PostScan Mail Account-Docs v2 API key (also accepted via ~/.config/postscanmail/.env or PSM_ENV_FILE).",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "PSM_DATA_DIR",
+          "description": "Path to the local archive directory (defaults to ~/Documents/postscanmail).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "MAIL_STORAGE_PATH",
+          "description": "Optional storage destination URI (local, mnt://, ftp://, ftps://, webdavs://, s3://).",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    },
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/thoughtpunch/postscanmail-mcp:0.3.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "PSM_ENV_FILE",
+          "description": "Path to a read-only mounted .env secret file inside the container (e.g. /run/secrets/postscanmail_env).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "PSM_DATA_DIR",
+          "description": "Container archive directory (defaults to /data).",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

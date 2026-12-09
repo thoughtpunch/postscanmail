@@ -12,11 +12,12 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from .config import redact_signed_urls
+from .config import _candidate_data_roots, _inside_any_root, redact_signed_urls
 
 UNKNOWN_SENDER = "Unknown sender"
 
@@ -88,6 +89,8 @@ def ocr_pdf(pdf: Path, dpi: int = 200, lang: str = "eng") -> str:
             out = subprocess.run(
                 ["tesseract", str(png), "-", "-l", lang, "--psm", "3"], capture_output=True, text=True, errors="replace", env=env
             )
+            if out.returncode != 0:
+                raise RuntimeError(f"tesseract failed on {png.name} (exit {out.returncode}): {out.stderr.strip()}")
             texts.append(out.stdout.strip())
         return "\f".join(texts)
 
@@ -107,8 +110,12 @@ def _vision_source() -> Path | None:
 
 
 def vision_available() -> bool:
-    """Apple Vision OCR via a tiny Swift helper (macOS only). Built on first use with swiftc."""
+    """Apple Vision OCR via a tiny Swift helper (macOS only, never inside the archive data dir)."""
     global _vision_checked
+    if sys.platform != "darwin":
+        return False
+    if _inside_any_root(VISION_BIN, _candidate_data_roots()):
+        return False
     if VISION_BIN.is_file():
         return True
     src = _vision_source()

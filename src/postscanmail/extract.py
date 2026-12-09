@@ -388,7 +388,7 @@ def save_extraction(
 
     threshold = _threshold()
     with _acquire_lock(s, timeout=5.0):
-        st = Store(s.db_path)
+        st = Store(s.db_path, data_dir=s.data_dir)
         try:
             row = st.get(mid)
             if row is None:

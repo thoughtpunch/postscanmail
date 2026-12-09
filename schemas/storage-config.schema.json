@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/storage-config.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/storage-config.schema.json",
   "title": "StorageConfig",
   "description": "Configured storage engine and destination resolved from MAIL_STORAGE_PATH / MAIL_STORAGE_ENGINE.",
   "type": "object",

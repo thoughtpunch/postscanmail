@@ -5,8 +5,8 @@ Thank you for your interest in contributing to `postscanmail`! Whether you are f
 ## Development Setup
 
 ```sh
-git clone https://github.com/thoughtpunch/postscanmail.git
-cd postscanmail
+git clone https://github.com/thoughtpunch/postscanmail-mcp.git
+cd postscanmail-mcp
 uv sync
 ```
 

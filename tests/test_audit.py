@@ -54,7 +54,7 @@ class AuditModuleTests(unittest.TestCase):
             store.upsert_item(item("3", sender="Unopened", received="2026-11-02 10:00:00"))
 
             def fake_images(path):
-                if path == str(pdf1):
+                if Path(path).resolve() == pdf1.resolve():
                     return [(1050, 1390, 150)]
                 return [(1600, 800, 80)]
 

@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "postscanmail": {
+      "command": "docker",
+      "args": [
+        "run",
+        "-i",
+        "--rm",
+        "--read-only",
+        "--init",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges:true",
+        "--tmpfs",
+        "/tmp:size=256m,mode=1777",
+        "--user",
+        "1000:1000",
+        "-e",
+        "PSM_ENV_FILE=/run/secrets/postscanmail_env",
+        "-v",
+        "/absolute/path/to/postscanmail.env:/run/secrets/postscanmail_env:ro",
+        "-v",
+        "/absolute/path/to/postscanmail-archive:/data",
+        "ghcr.io/thoughtpunch/postscanmail-mcp:0.3.0"
+      ]
+    }
+  }
+}

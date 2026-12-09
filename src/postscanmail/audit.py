@@ -60,8 +60,9 @@ def audit(store: Store) -> list[AuditRow]:
     inventory = _provider_inventory(store)
     rows = []
     for r in store.db.execute("SELECT * FROM items ORDER BY received_at DESC").fetchall():
-        pdf = r["pdf_path"] if r["pdf_path"] and Path(r["pdf_path"]).is_file() else None
-        text_on_disk = bool(r["text_path"] and Path(r["text_path"]).is_file())
+        pdf_file = store.media_path(r, "pdf_path")
+        pdf = str(pdf_file) if pdf_file is not None else None
+        text_on_disk = store.media_path(r, "text_path") is not None
         text_chars = (r["text_chars"] or 0) if text_on_disk else 0
         imgs = _images(pdf) if pdf else []
         in_account = inventory is None or r["mail_id"] in inventory
@@ -72,7 +73,7 @@ def audit(store: Store) -> list[AuditRow]:
                 status=r["status"],
                 sender=r["sender"],
                 has_pdf=pdf is not None,
-                has_cover=bool(r["cover_path"] and Path(r["cover_path"]).is_file()),
+                has_cover=store.media_path(r, "cover_path") is not None,
                 pages=r["pages"],
                 text_chars=text_chars,
                 min_ppi=min((p for _, _, p in imgs), default=None),

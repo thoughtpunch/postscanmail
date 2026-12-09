@@ -112,11 +112,11 @@ def process_item(
         client.download(rec["pdf_content"], pdf)
         out["downloaded"] = True
 
-    rel_dir = str(dest.relative_to(s.data_dir))
+    rel_dir = dest.relative_to(s.data_dir).as_posix()
     fields: dict[str, Any] = {
         "dir": rel_dir,
-        "cover_path": str(cover) if cover.is_file() else None,
-        "pdf_path": str(pdf) if pdf.is_file() else None,
+        "cover_path": cover.relative_to(s.data_dir).as_posix() if cover.is_file() else None,
+        "pdf_path": pdf.relative_to(s.data_dir).as_posix() if pdf.is_file() else None,
     }
 
     text_file = dest / "text.txt"
@@ -131,10 +131,18 @@ def process_item(
         text, engine = archive.extract_text(pdf)
         text = archive.clean_text(text)
         _write_text(text_file, text)
-        fields.update(text_path=str(text_file), text_chars=len(text.strip()), ocr_engine=engine, pages=archive.pdf_pages(pdf))
+        fields.update(
+            text_path=text_file.relative_to(s.data_dir).as_posix(),
+            text_chars=len(text.strip()),
+            ocr_engine=engine,
+            pages=archive.pdf_pages(pdf),
+        )
         out["ocr"] = engine != "pdftotext"
     elif text_file.is_file():
-        fields.update(text_path=str(text_file), text_chars=len(text_file.read_text(errors="replace").strip()))
+        fields.update(
+            text_path=text_file.relative_to(s.data_dir).as_posix(),
+            text_chars=len(text_file.read_text(errors="replace").strip()),
+        )
         if row and not row["pages"]:
             fields["pages"] = archive.pdf_pages(pdf) if pdf.is_file() else None
 
@@ -231,7 +239,7 @@ def _sync_locked(
 
     # A fresh Store per worker: sqlite connections are not shared across threads.
     def work(rec: dict[str, Any]) -> dict[str, Any]:
-        st = Store(s.db_path)
+        st = Store(s.db_path, data_dir=s.data_dir)
         try:
             key = str(rec["mail_id"])
             result = process_item(client, st, s, rec, ocr=ocr, force=force or key in refresh, storage=backend)
@@ -312,7 +320,8 @@ def _cleanup_stale_temps(directory: Path) -> None:
 def _acquire_lock(s: Settings, *, timeout: float = 0.0):
     s.ensure_storage_ready()
     s.data_dir.mkdir(parents=True, exist_ok=True)
-    lock = s.data_dir / ".sync.lock"
+    s.state_dir.mkdir(parents=True, exist_ok=True)
+    lock = s.lock_path
     handle = lock.open("a")
     deadline = time.monotonic() + max(0.0, timeout)
     while True:
@@ -367,22 +376,23 @@ def reindex_all(store: Store, s: Settings) -> int:
                 dest = meta_path.parent
                 rec = load_meta(meta_path)
                 mail_id = str(rec["mail_id"])
-                if store.get(mail_id) is None:
+                existing = store.get(mail_id)
+                if existing is None:
                     store.upsert_item(rec)
-                    pdf = dest / "scan.pdf"
-                    cover = dest / "cover.jpg"
-                    text_file = dest / "text.txt"
-                    fields: dict[str, Any] = {
-                        "dir": str(dest.relative_to(s.data_dir)),
-                        "cover_path": str(cover) if cover.is_file() else None,
-                        "pdf_path": str(pdf) if pdf.is_file() else None,
-                    }
-                    if text_file.is_file():
-                        fields["text_path"] = str(text_file)
-                        fields["text_chars"] = len(text_file.read_text(errors="replace").strip())
-                    if pdf.is_file():
-                        fields["pages"] = archive.pdf_pages(pdf)
-                    store.set_files(mail_id, **fields)
+                pdf = dest / "scan.pdf"
+                cover = dest / "cover.jpg"
+                text_file = dest / "text.txt"
+                fields: dict[str, Any] = {
+                    "dir": dest.relative_to(s.data_dir).as_posix(),
+                    "cover_path": cover.relative_to(s.data_dir).as_posix() if cover.is_file() else None,
+                    "pdf_path": pdf.relative_to(s.data_dir).as_posix() if pdf.is_file() else None,
+                }
+                if text_file.is_file():
+                    fields["text_path"] = text_file.relative_to(s.data_dir).as_posix()
+                    fields["text_chars"] = len(text_file.read_text(errors="replace").strip())
+                if pdf.is_file() and (existing is None or not existing["pages"]):
+                    fields["pages"] = archive.pdf_pages(pdf)
+                store.set_files(mail_id, **fields)
         ingest_extractions_from_disk(store, s)
         n = 0
         for row in store.db.execute("SELECT mail_id FROM items").fetchall():

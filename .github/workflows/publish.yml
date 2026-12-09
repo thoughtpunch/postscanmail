@@ -1,0 +1,290 @@
+name: Publish Release (PyPI & GHCR)
+
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-build:
+    name: Verify tag, 100% coverage, and build distributions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - name: Verify release tag matches package and server.json versions
+        id: ver
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          uv sync --frozen
+          VERSION=$(uv run python -c "
+          import json, os, tomllib
+          from pathlib import Path
+          import postscanmail
+
+          tag = os.environ['RELEASE_TAG']
+          pyproject = tomllib.loads(Path('pyproject.toml').read_text())['project']
+          assert pyproject['name'] == 'postscanmail-mcp', pyproject['name']
+          pyproject_ver = pyproject['version']
+          assert postscanmail.__version__ == pyproject_ver, f'{postscanmail.__version__} != {pyproject_ver}'
+          assert tag == f'v{pyproject_ver}', f'Release tag {tag!r} does not match version {pyproject_ver!r}'
+
+          server_json = json.loads(Path('server.json').read_text())
+          assert server_json['version'] == pyproject_ver, f\"server.json {server_json['version']} != {pyproject_ver}\"
+          print(pyproject_ver)
+          ")
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+      - name: Run combined 100% coverage test suite
+        run: |
+          uv run coverage run --data-file=.coverage.core -m unittest discover -s tests -t . -v
+          uv sync --frozen --extra extract
+          uv run coverage run --data-file=.coverage.extract -m unittest discover -s tests -t .
+          uv run coverage combine .coverage.core .coverage.extract
+          uv run coverage report -m --fail-under=100
+      - name: Build sdist and wheel
+        run: uv build
+      - name: Smoke test built wheel and sdist
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          WHEEL=$(echo dist/*.whl)
+          SDIST=$(echo dist/*.tar.gz)
+          for artifact in "$WHEEL" "$SDIST"; do
+            uv venv --clear /tmp/venv-smoke --python 3.12
+            uv pip install --python /tmp/venv-smoke/bin/python "$artifact"
+            GOT=$(/tmp/venv-smoke/bin/psm --version)
+            test "$GOT" = "psm, version ${VERSION}"
+            /tmp/venv-smoke/bin/python -c "
+            from pathlib import Path
+            import postscanmail
+            from postscanmail import mcp_server
+            assert postscanmail.__version__ == '${VERSION}'
+            assert mcp_server.server.name == 'postscanmail'
+            assert mcp_server.server.title == 'Unofficial MCP Server for PostScan Mail'
+            assert Path(postscanmail.__file__).with_name('vision_ocr.swift').is_file()
+            "
+          done
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI (Trusted Publisher)
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/postscanmail-mcp
+    permissions:
+      id-token: write
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: dist
+          path: dist/
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+
+  verify-uvx:
+    name: Post-Publish PyPI uvx & MCP Protocol Smoke Test
+    needs: [verify-and-build, publish-pypi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - name: Wait for PyPI index propagation (up to 120s)
+        env:
+          VERSION: ${{ needs.verify-and-build.outputs.version }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, time, urllib.request
+          ver = os.environ["VERSION"]
+          url = f"https://pypi.org/pypi/postscanmail-mcp/{ver}/json"
+          deadline = time.monotonic() + 120
+          delay = 3.0
+          while True:
+              try:
+                  with urllib.request.urlopen(url, timeout=10) as r:
+                      data = json.loads(r.read())
+                  urls = data.get("urls", [])
+                  if any(u.get("packagetype") == "bdist_wheel" for u in urls) and any(
+                      u.get("packagetype") == "sdist" for u in urls
+                  ):
+                      print(f"PyPI postscanmail-mcp {ver} wheel + sdist live ({len(urls)} files)")
+                      break
+              except Exception as exc:
+                  if time.monotonic() >= deadline:
+                      raise SystemExit(f"Timed out waiting for PyPI {ver}: {exc}") from exc
+              if time.monotonic() >= deadline:
+                  raise SystemExit(f"Timed out waiting for PyPI {ver} wheel + sdist")
+              time.sleep(delay)
+              delay = min(delay * 1.5, 15.0)
+          EOF
+      - name: Smoke test published uvx CLI and stdio MCP protocol
+        env:
+          VERSION: ${{ needs.verify-and-build.outputs.version }}
+        run: |
+          GOT=$(uvx --refresh --from "postscanmail-mcp==${VERSION}" psm --version)
+          test "$GOT" = "psm, version ${VERSION}"
+          echo "Verified uvx CLI: $GOT"
+          uv run --no-project --refresh --with "postscanmail-mcp==${VERSION}" python - <<'EOF'
+          import asyncio, json, os, shutil, tempfile
+          from mcp import ClientSession, StdioServerParameters
+          from mcp.client.stdio import stdio_client
+
+          ver = os.environ["VERSION"]
+          mcp_bin = shutil.which("postscanmail-mcp")
+          assert mcp_bin, "postscanmail-mcp console script not found on PATH"
+
+          with tempfile.TemporaryDirectory() as tmp:
+              async def check():
+                  params = StdioServerParameters(
+                      command=mcp_bin,
+                      env={**os.environ, "PSM_DATA_DIR": tmp},
+                  )
+                  with open("/dev/null", "w") as devnull:
+                      async with stdio_client(params, errlog=devnull) as (read, write):
+                          async with ClientSession(read, write) as session:
+                              init = await session.initialize()
+                              assert init.server_info.name == "postscanmail"
+                              assert init.server_info.title == "Unofficial MCP Server for PostScan Mail"
+                              tools = {t.name for t in (await session.list_tools()).tools}
+                              assert len(tools) == 27, len(tools)
+                              st = json.loads((await session.call_tool("mail_stats", {})).content[0].text)
+                              assert st["items"] == 0, st
+                              print(f"Verified PyPI postscanmail-mcp=={ver} stdio MCP handshake + 27 tools")
+
+              asyncio.run(check())
+          EOF
+
+  publish-ghcr:
+    name: Build & Publish Multi-Arch OCI Image to GHCR
+    needs: verify-and-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/postscanmail-mcp
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+      - name: Build and push multi-arch image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Attest OCI image build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/postscanmail-mcp
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  update-homebrew-tap:
+    name: Open Homebrew Tap Update PR
+    needs: [verify-and-build, verify-uvx]
+    if: vars.HOMEBREW_TAP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: dist
+          path: dist/
+      - name: Verify PyPI sdist SHA-256 matches built artifact and update tap PR
+        env:
+          VERSION: ${{ needs.verify-and-build.outputs.version }}
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_PR_TOKEN }}
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, os, re, subprocess, tempfile, urllib.request
+          from pathlib import Path
+
+          ver = os.environ["VERSION"]
+          local_sdist = Path(f"dist/postscanmail_mcp-{ver}.tar.gz")
+          local_sha = hashlib.sha256(local_sdist.read_bytes()).hexdigest()
+
+          with urllib.request.urlopen(f"https://pypi.org/pypi/postscanmail-mcp/{ver}/json", timeout=15) as r:
+              data = json.loads(r.read())
+          sdist_entry = next(u for u in data["urls"] if u.get("packagetype") == "sdist")
+          pypi_url = sdist_entry["url"]
+          pypi_sha = sdist_entry["digests"]["sha256"]
+          assert local_sha == pypi_sha, f"SHA-256 mismatch: local={local_sha} != pypi={pypi_sha}"
+
+          with tempfile.TemporaryDirectory() as tmp:
+              repo = Path(tmp) / "homebrew-tap"
+              subprocess.run(["gh", "repo", "clone", "thoughtpunch/homebrew-tap", str(repo)], check=True)
+              branch = f"bump/postscanmail-{ver}"
+              subprocess.run(["git", "-C", str(repo), "checkout", "-B", branch], check=True)
+              formula_path = repo / "Formula" / "postscanmail.rb"
+              txt = formula_path.read_text()
+              txt = re.sub(r'^\s*url\s+"[^"]+"', f'  url "{pypi_url}"', txt, count=1, flags=re.M)
+              txt = re.sub(r'^\s*sha256\s+"[^"]+"', f'  sha256 "{pypi_sha}"', txt, count=1, flags=re.M)
+              formula_path.write_text(txt)
+              subprocess.run(["git", "-C", str(repo), "config", "user.name", "github-actions[bot]"], check=True)
+              subprocess.run(["git", "-C", str(repo), "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], check=True)
+              subprocess.run(["git", "-C", str(repo), "add", "Formula/postscanmail.rb"], check=True)
+              if subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--quiet"]).returncode == 0:
+                  print("Formula already up to date.")
+              else:
+                  subprocess.run(["git", "-C", str(repo), "commit", "-m", f"postscanmail {ver}"], check=True)
+                  subprocess.run(["git", "-C", str(repo), "push", "-f", "origin", branch], check=True)
+                  existing = subprocess.run(
+                      ["gh", "pr", "list", "-R", "thoughtpunch/homebrew-tap", "--head", branch, "--json", "number"],
+                      capture_output=True, text=True, check=True,
+                  )
+                  if json.loads(existing.stdout):
+                      print(f"Updated existing PR for {branch}")
+                  else:
+                      subprocess.run(
+                          [
+                              "gh", "pr", "create", "-R", "thoughtpunch/homebrew-tap",
+                              "--head", branch, "--base", "main",
+                              "--title", f"postscanmail {ver}",
+                              "--body", f"Automated update for `postscanmail-mcp` v{ver} (verified PyPI sdist SHA-256 `{pypi_sha}`).",
+                          ],
+                          check=True,
+                      )
+          EOF

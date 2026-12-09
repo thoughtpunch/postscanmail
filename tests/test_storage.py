@@ -56,9 +56,10 @@ class LocalAndMountBackendTests(unittest.TestCase):
             self.assertFalse(root.exists())
             self.assertTrue(res["supports_symlinks"])
             self.assertEqual(backend.sync_item_dir(root, "mail/2026"), [])
+            self.assertEqual(backend.upload_file(root / "x.json", "extractions/1.json"), "extractions/1.json")
             self.assertEqual(backend.info()["engine"], "local")
 
-    def test_mount_backend_verifies_mounted_volume_read_only_and_rejects_unmounted(self):
+    def test_mount_backend_verifies_mounted_volume_sentinel_and_writability(self):
         with tempfile.TemporaryDirectory() as tmp:
             vol = Path(tmp) / "Volumes" / "NAS"
             target = vol / "postscanmail"
@@ -66,6 +67,7 @@ class LocalAndMountBackendTests(unittest.TestCase):
             spec = storage.StorageSpec(engine="mnt", raw_path=f"mnt://{target}", local_cache_dir=target)
             backend = storage.build_storage(spec)
 
+            # Unmounted root or missing mountpoint fails without mkdir
             with (
                 mock.patch.object(Path, "is_mount", lambda p: str(p) == "/"),
                 self.assertRaises(RuntimeError),
@@ -81,11 +83,59 @@ class LocalAndMountBackendTests(unittest.TestCase):
 
             resolved_vol = vol.resolve()
             with mock.patch.object(Path, "is_mount", lambda p: p == resolved_vol):
-                res = backend.check()
-            self.assertTrue(res["verified"])
-            self.assertFalse(target.exists())
-            self.assertEqual(res["mount_point"], str(resolved_vol))
-            self.assertFalse(res["supports_symlinks"])
+                # Mounted but missing .psm-volume-id sentinel fails without mkdir
+                with self.assertRaises(RuntimeError) as cm:
+                    backend.check()
+                self.assertIn("init-mount", str(cm.exception))
+                self.assertFalse(target.exists())
+
+                # init_mount writes sentinel and is idempotent
+                init_res = backend.init_mount()
+                self.assertTrue(init_res["verified"])
+                self.assertEqual(init_res["mount_point"], str(resolved_vol))
+                self.assertFalse(init_res["supports_symlinks"])
+                vol_id = init_res["volume_id"]
+                self.assertTrue(vol_id)
+                self.assertEqual(backend.init_mount()["volume_id"], vol_id)
+
+                # Empty sentinel fails
+                sentinel = target / storage.MOUNT_SENTINEL
+                sentinel.write_text("   \n")
+                with self.assertRaises(RuntimeError):
+                    backend.check()
+
+                # Symlinked sentinel fails in both init_mount and check
+                sentinel.unlink()
+                decoy = Path(tmp) / "decoy"
+                decoy.write_text("fake-id\n")
+                sentinel.symlink_to(decoy)
+                with self.assertRaises(RuntimeError):
+                    backend.init_mount()
+                with self.assertRaises(RuntimeError):
+                    backend.check()
+                sentinel.unlink()
+                sentinel.write_text(f"{vol_id}\n")
+
+                # Unwritable mount destination raises RuntimeError
+                with (
+                    mock.patch("os.access", return_value=False),
+                    self.assertRaises(RuntimeError),
+                ):
+                    backend.check()
+
+                # Settings.ensure_storage_ready raises if check returns verified=False
+                s_mnt = Settings(
+                    api_key="k1",
+                    base_url="https://api.postscanmail.com/api/account-docs/v2",
+                    data_dir=target,
+                    storage_engine="mnt",
+                    storage_path=f"mnt://{target}",
+                )
+                with (
+                    mock.patch.object(storage.MountStorageBackend, "check", return_value={"verified": False}),
+                    self.assertRaises(RuntimeError),
+                ):
+                    s_mnt.ensure_storage_ready()
 
 
 class FtpWebDavS3BackendTests(unittest.TestCase):
@@ -167,8 +217,10 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                 # First upload creates dirs; second hits error_perm on existing dir
                 uploaded = backend.sync_item_dir(item_dir, "mail/2026/1")
                 backend.sync_item_dir(item_dir, "mail/2026/1")
+                single = backend.upload_file(item_dir / "scan.pdf", "extractions/1.json")
             # Symlink leak.txt and hidden .ocr-sha256 must NOT be uploaded
             self.assertEqual(uploaded, ["mail/2026/1/scan.pdf"])
+            self.assertEqual(single, "extractions/1.json")
 
             plain_ftp = FakeFTP()
             plain_spec = storage.StorageSpec("ftp", "ftp://nas.local/mail", root)
@@ -221,10 +273,12 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                 chk = backend.check()
                 self.assertTrue(chk["verified"])
                 uploaded = backend.sync_item_dir(item_dir, "mail/1 ACME #42")
+                single = backend.upload_file(item_dir / "meta.json", "extractions/1.json")
             self.assertEqual(uploaded, ["mail/1 ACME #42/meta.json"])
+            self.assertEqual(single, "extractions/1.json")
             self.assertIn(("PUT", "https://cloud.example:8443/dav/mail/mail/1%20ACME%20%2342/meta.json"), seen)
 
-            # Error & redirect branches: OPTIONS 307/401, MKCOL 500, PUT 307/507
+            # Error & redirect branches: OPTIONS 307/401, MKCOL 500, PUT 307/507 (including upload_file)
             for method_fail, code in (("OPTIONS", 307), ("OPTIONS", 401), ("MKCOL", 500), ("PUT", 307), ("PUT", 507)):
                 def err_handler(req: httpx.Request, m=method_fail, c=code) -> httpx.Response:
                     return httpx.Response(c if req.method == m else 201)
@@ -237,6 +291,15 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                         backend.check()
                     else:
                         backend.sync_item_dir(item_dir, "mail/1")
+            with (
+                mock.patch.object(
+                    backend,
+                    "_client",
+                    lambda: httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(500 if req.method == "PUT" else 201))),
+                ),
+                self.assertRaises(RuntimeError),
+            ):
+                backend.upload_file(item_dir / "meta.json", "extractions/1.json")
 
     def test_s3_backend_passes_credentials_caches_session_client_and_skips_symlinks(self):
         with self.assertRaises(ValueError):
@@ -296,12 +359,20 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                 self.assertTrue(chk["verified"])
                 self.assertEqual(chk["bucket"], "my-mail-bucket")
                 keys = backend.sync_item_dir(item_dir, "mail/1")
+                single_key = backend.upload_file(item_dir / "scan.pdf", "extractions/1.json")
             self.assertEqual(len(session_calls), 1)
             self.assertEqual(session_calls[0]["aws_access_key_id"], "AKIAEXAMPLE")
             self.assertEqual(session_calls[0]["aws_secret_access_key"], "secret-key")
             self.assertEqual(session_calls[0]["region_name"], "auto")
             self.assertEqual(keys, ["archive/mail/1/scan.pdf"])
-            self.assertEqual(uploads, [("my-mail-bucket", "archive/mail/1/scan.pdf", "scan.pdf")])
+            self.assertEqual(single_key, "archive/extractions/1.json")
+            self.assertEqual(
+                uploads,
+                [
+                    ("my-mail-bucket", "archive/mail/1/scan.pdf", "scan.pdf"),
+                    ("my-mail-bucket", "archive/extractions/1.json", "scan.pdf"),
+                ],
+            )
 
             spec_no_prefix = storage.StorageSpec("s3", "s3://my-mail-bucket", root)
             self.assertEqual(storage.S3StorageBackend(spec_no_prefix)._key("mail/1", "a.pdf"), "mail/1/a.pdf")

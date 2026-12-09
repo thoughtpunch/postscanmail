@@ -274,6 +274,7 @@ class McpStdioProtocolTests(unittest.TestCase):
                     async with ClientSession(read, write) as session:
                         init = await session.initialize()
                         self.assertEqual(init.server_info.name, "postscanmail")
+                        self.assertEqual(init.server_info.title, "Unofficial MCP Server for PostScan Mail")
 
                         tools = await session.list_tools()
                         tool_names = {t.name for t in tools.tools}

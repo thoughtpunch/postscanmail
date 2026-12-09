@@ -26,7 +26,7 @@ Physical mail contains highly sensitive personal, financial, tax, medical, and l
 Please **do not** report security vulnerabilities through public GitHub issues.
 
 Use GitHub's private vulnerability reporting feature at
-[thoughtpunch/postscanmail/security/advisories/new](https://github.com/thoughtpunch/postscanmail/security/advisories/new)
+[thoughtpunch/postscanmail-mcp/security/advisories/new](https://github.com/thoughtpunch/postscanmail-mcp/security/advisories/new)
 with:
 
 - A description of the issue and potential impact
