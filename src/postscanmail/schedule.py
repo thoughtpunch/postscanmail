@@ -5,6 +5,7 @@ from __future__ import annotations
 import plistlib
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 from .config import PROJECT_ROOT
@@ -15,11 +16,18 @@ LOG_DIR = Path.home() / "Library" / "Logs" / "postscanmail"
 
 
 def plist(hour: int = 7, minute: int = 30, workers: int = 4) -> dict:
-    uv = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv")
+    if (PROJECT_ROOT / "pyproject.toml").is_file():
+        uv = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv")
+        program_args = [uv, "run", "--directory", str(PROJECT_ROOT), "psm", "sync", "-j", str(workers)]
+        workdir = str(PROJECT_ROOT)
+    else:
+        psm_bin = shutil.which("psm") or str(Path(sys.executable).with_name("psm"))
+        program_args = [psm_bin, "sync", "-j", str(workers)]
+        workdir = str(Path.home())
     return {
         "Label": LABEL,
-        "ProgramArguments": [uv, "run", "--directory", str(PROJECT_ROOT), "psm", "sync", "-j", str(workers)],
-        "WorkingDirectory": str(PROJECT_ROOT),
+        "ProgramArguments": program_args,
+        "WorkingDirectory": workdir,
         "StartCalendarInterval": {"Hour": hour, "Minute": minute},
         "RunAtLoad": True,  # also catch up right after login / install
         "StandardOutPath": str(LOG_DIR / "sync.log"),

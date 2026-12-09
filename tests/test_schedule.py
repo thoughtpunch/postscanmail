@@ -28,13 +28,23 @@ class ScheduleTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_plist_uses_discovered_uv_and_schedule(self):
+        repo = self.root / "repo"
+        repo.mkdir(parents=True, exist_ok=True)
+        (repo / "pyproject.toml").write_text("[project]\nname='postscanmail'\n")
         with mock.patch("shutil.which", return_value="/usr/local/bin/uv"):
             data = schedule.plist(hour=6, minute=15, workers=2)
         self.assertEqual(data["Label"], schedule.LABEL)
         self.assertEqual(data["ProgramArguments"][0], "/usr/local/bin/uv")
         self.assertEqual(data["ProgramArguments"][-2:], ["-j", "2"])
+        self.assertEqual(data["WorkingDirectory"], str(repo))
         self.assertEqual(data["StartCalendarInterval"], {"Hour": 6, "Minute": 15})
         self.assertTrue(data["RunAtLoad"])
+
+    def test_plist_uses_installed_psm_binary_without_checkout(self):
+        with mock.patch("shutil.which", return_value="/opt/homebrew/bin/psm"):
+            data = schedule.plist(hour=7, minute=30, workers=4)
+        self.assertEqual(data["ProgramArguments"], ["/opt/homebrew/bin/psm", "sync", "-j", "4"])
+        self.assertEqual(data["WorkingDirectory"], str(Path.home()))
 
     def test_install_new_and_reinstall_and_failure(self):
         calls = []
