@@ -9,7 +9,7 @@
 #   docker compose --profile sync up -d
 
 x-psm-common: &psm-common
-  image: ghcr.io/thoughtpunch/postscanmail-mcp:${PSM_IMAGE_TAG:-0.3.0}
+  image: ghcr.io/thoughtpunch/postscanmail-mcp:${PSM_IMAGE_TAG:-0.3.1}
   build:
     context: .
     args:
