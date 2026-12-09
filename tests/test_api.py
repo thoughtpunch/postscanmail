@@ -122,6 +122,10 @@ class ApiClientTests(unittest.TestCase):
         self.assertEqual(json.loads(api.requests[6].content), {"mail_id": "1", "rescan_type": 2, "comment": "blurry"})
         self.assertEqual(json.loads(api.requests[7].content), {"mail_id": "2", "rescan_type": 2})
 
+        for bad_addr in ("../../x?", "9001#frag", "9001/extra", ""):
+            with self.assertRaises(ValueError):
+                c.open_items(bad_addr, ["1"])
+
     def test_set_system_rule_sends_int_flag(self):
         api = FakeApi()
         api.client().set_system_rule("auto_shred", False)
@@ -187,6 +191,14 @@ class ApiClientTests(unittest.TestCase):
             ):
                 c.download(url + "?sig=topsecret", jpg)
             self.assertNotIn("topsecret", str(cm.exception))
+
+            # Non-default API port must match asset port
+            c_port = PostScanMailClient("k1", "https://api.postscanmail.com:8443/api/account-docs/v2")
+            with self.assertRaises(ValueError):
+                c_port.download("https://api.postscanmail.com/signed/asset", jpg)
+            with mock.patch("httpx.stream", return_value=contextlib.nullcontext(httpx.Response(200, content=b"\xff\xd8\xffBODY\xff\xd9"))):
+                self.assertEqual(c_port.download("https://api.postscanmail.com:8443/signed/asset", jpg), 9)
+            c_port.close()
 
 
 if __name__ == "__main__":

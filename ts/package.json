@@ -13,6 +13,7 @@
     "build": "tsc",
     "cli": "tsx src/cli.ts",
     "mcp": "tsx src/mcp.ts",
+    "test": "tsc && node --test test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "engines": { "node": ">=22" },

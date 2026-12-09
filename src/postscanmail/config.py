@@ -107,6 +107,11 @@ class Settings:
     def storage_backend(self) -> StorageBackend:
         return build_storage(self.storage_spec)
 
+    def ensure_storage_ready(self) -> None:
+        """Verify mounted volume readiness before any directory creation or SQLite open."""
+        if self.storage_engine == "mnt":
+            self.storage_backend().check()
+
 
 def settings() -> Settings:
     load_dotenv()

@@ -13,11 +13,13 @@ from __future__ import annotations
 import ftplib
 import os
 import posixpath
+import ssl
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import httpx
 
@@ -71,6 +73,22 @@ def _local_path_from_uri(storage_path: str) -> Path:
     return Path(storage_path).expanduser()
 
 
+def _iter_uploadable_files(local_dir: Path) -> list[Path]:
+    """Return regular, non-hidden, non-symlink files inside local_dir."""
+    return [
+        p
+        for p in sorted(local_dir.iterdir())
+        if not p.name.startswith(".") and not p.is_symlink() and p.is_file()
+    ]
+
+
+def _nearest_existing(path: Path) -> Path:
+    cur = path
+    while not cur.exists() and cur != cur.parent:
+        cur = cur.parent
+    return cur
+
+
 @dataclass(frozen=True)
 class StorageSpec:
     engine: StorageEngine
@@ -115,7 +133,7 @@ class StorageBackend(ABC):
 
     @abstractmethod
     def check(self) -> dict[str, Any]:
-        """Verify destination reachability / mount health and return status details."""
+        """Read-only verification of destination reachability / mount health."""
 
     @abstractmethod
     def sync_item_dir(self, local_dir: Path, rel_dir: str) -> list[str]:
@@ -135,9 +153,14 @@ class LocalStorageBackend(StorageBackend):
         self.root = _local_path_from_uri(spec.raw_path)
 
     def check(self) -> dict[str, Any]:
-        self.root.mkdir(parents=True, exist_ok=True)
-        writable = os.access(self.root, os.W_OK)
-        return {**self.spec.to_dict(verified=writable, supports_symlinks=True), "resolved_path": str(self.root), "writable": writable}
+        probe = _nearest_existing(self.root)
+        writable = os.access(probe, os.W_OK)
+        return {
+            **self.spec.to_dict(verified=writable, supports_symlinks=True),
+            "resolved_path": str(self.root),
+            "exists": self.root.exists(),
+            "writable": writable,
+        }
 
     def sync_item_dir(self, local_dir: Path, rel_dir: str) -> list[str]:
         return []
@@ -163,16 +186,16 @@ class MountStorageBackend(LocalStorageBackend):
 
     def check(self) -> dict[str, Any]:
         mount_root = self._find_mount_root()
-        # Require a non-root mount point (e.g. /Volumes/NAS or /mnt/mail), unless target itself is mounted.
         mounted = mount_root is not None and mount_root != Path(mount_root.anchor)
         if not mounted:
             raise RuntimeError(f"Mount destination {self.root} is not mounted on a separate volume")
-        self.root.mkdir(parents=True, exist_ok=True)
-        writable = os.access(self.root, os.W_OK)
+        probe = _nearest_existing(self.root)
+        writable = os.access(probe, os.W_OK)
         return {
             **self.spec.to_dict(verified=writable, supports_symlinks=False),
             "resolved_path": str(self.root),
             "mount_point": str(mount_root),
+            "exists": self.root.exists(),
             "writable": writable,
         }
 
@@ -190,17 +213,26 @@ class FtpStorageBackend(StorageBackend):
         self.use_tls = parts.scheme.lower() == "ftps"
         self.host = parts.hostname
         self.port = parts.port or 21
-        self.base_dir = parts.path.rstrip("/") or "/"
+        self.base_dir = unquote(parts.path).rstrip("/") or "/"
         self.username = spec.username or unquote(parts.username or "") or "anonymous"
         self.password = spec.password if spec.password is not None else unquote(parts.password or "")
 
     def _connect(self) -> ftplib.FTP:
-        ftp: ftplib.FTP = ftplib.FTP_TLS() if self.use_tls else ftplib.FTP()
+        ftp: ftplib.FTP = (
+            ftplib.FTP_TLS(context=ssl.create_default_context()) if self.use_tls else ftplib.FTP()
+        )
         ftp.connect(self.host, self.port, timeout=30)
         ftp.login(self.username, self.password)
         if self.use_tls:
             ftp.prot_p()  # type: ignore[attr-defined]
         return ftp
+
+    @staticmethod
+    def _close_ftp(ftp: ftplib.FTP) -> None:
+        try:
+            ftp.quit()
+        except Exception:
+            ftp.close()
 
     @staticmethod
     def _ensure_dirs(ftp: ftplib.FTP, remote_dir: str) -> None:
@@ -215,10 +247,9 @@ class FtpStorageBackend(StorageBackend):
     def check(self) -> dict[str, Any]:
         ftp = self._connect()
         try:
-            self._ensure_dirs(ftp, self.base_dir)
             ftp.cwd(self.base_dir)
         finally:
-            ftp.quit()
+            self._close_ftp(ftp)
         return {**self.spec.to_dict(verified=True, supports_symlinks=False), "tls": self.use_tls}
 
     def sync_item_dir(self, local_dir: Path, rel_dir: str) -> list[str]:
@@ -228,19 +259,17 @@ class FtpStorageBackend(StorageBackend):
         try:
             self._ensure_dirs(ftp, remote_dir)
             ftp.cwd(remote_dir)
-            for path in sorted(local_dir.iterdir()):
-                if not path.is_file() or path.name.startswith("."):
-                    continue
+            for path in _iter_uploadable_files(local_dir):
                 with path.open("rb") as fh:
                     ftp.storbinary(f"STOR {path.name}", fh)
                 uploaded.append(posixpath.join(rel_dir, path.name))
         finally:
-            ftp.quit()
+            self._close_ftp(ftp)
         return uploaded
 
 
 class WebDavStorageBackend(StorageBackend):
-    """WebDAV / Nextcloud / OwnCloud / Synology destination (webdav:// or webdavs://) over httpx."""
+    """WebDAV / Nextcloud / OwnCloud / Synology destination (webdav://, webdavs://, https://) over httpx."""
 
     supports_symlinks = False
 
@@ -249,7 +278,7 @@ class WebDavStorageBackend(StorageBackend):
         parts = urlsplit(spec.raw_path)
         if not parts.hostname:
             raise ValueError("WebDAV storage URI must include a hostname (e.g. webdavs://cloud.example/dav/mail)")
-        http_scheme = "https" if parts.scheme.lower() == "webdavs" else "http"
+        http_scheme = "https" if parts.scheme.lower() in ("webdavs", "https") else "http"
         host = f"{parts.hostname}:{parts.port}" if parts.port else parts.hostname
         self.base_url = urlunsplit((http_scheme, host, parts.path.rstrip("/"), "", ""))
         self.username = spec.username or unquote(parts.username or "")
@@ -262,7 +291,7 @@ class WebDavStorageBackend(StorageBackend):
     def _mkcol_chain(self, client: httpx.Client, rel_dir: str) -> None:
         cur = self.base_url
         for part in [p for p in rel_dir.replace("\\", "/").split("/") if p]:
-            cur = f"{cur}/{part}"
+            cur = f"{cur}/{quote(part, safe='')}"
             r = client.request("MKCOL", cur)
             if r.status_code not in (200, 201, 204, 301, 405):
                 raise RuntimeError(f"WebDAV MKCOL failed for {part} (HTTP {r.status_code})")
@@ -270,20 +299,20 @@ class WebDavStorageBackend(StorageBackend):
     def check(self) -> dict[str, Any]:
         with self._client() as client:
             r = client.request("OPTIONS", self.base_url)
-            if r.status_code >= 400:
+            if not (200 <= r.status_code < 300):
                 raise RuntimeError(f"WebDAV check failed (HTTP {r.status_code})")
         return {**self.spec.to_dict(verified=True, supports_symlinks=False), "http_status": r.status_code}
 
     def sync_item_dir(self, local_dir: Path, rel_dir: str) -> list[str]:
         uploaded: list[str] = []
+        segments = [quote(p, safe="") for p in rel_dir.replace("\\", "/").strip("/").split("/") if p]
         with self._client() as client:
             self._mkcol_chain(client, rel_dir)
-            base = f"{self.base_url}/{rel_dir.strip('/').replace(os.sep, '/')}"
-            for path in sorted(local_dir.iterdir()):
-                if not path.is_file() or path.name.startswith("."):
-                    continue
-                r = client.put(f"{base}/{path.name}", content=path.read_bytes())
-                if r.status_code >= 400:
+            base = "/".join([self.base_url, *segments])
+            for path in _iter_uploadable_files(local_dir):
+                target_url = f"{base}/{quote(path.name, safe='')}"
+                r = client.put(target_url, content=path.read_bytes())
+                if not (200 <= r.status_code < 300):
                     raise RuntimeError(f"WebDAV PUT failed for {path.name} (HTTP {r.status_code})")
                 uploaded.append(posixpath.join(rel_dir, path.name))
         return uploaded
@@ -304,18 +333,30 @@ class S3StorageBackend(StorageBackend):
             raise ValueError("S3 storage URI must include a bucket name (e.g. s3://my-bucket/postscanmail)")
         self.bucket = parts.netloc
         self.prefix = parts.path.strip("/")
+        self._lock = threading.Lock()
+        self._client_instance: Any = None
 
     def _s3_client(self) -> Any:
-        try:
-            import boto3  # type: ignore[import-not-found]
-        except ImportError as exc:
-            raise RuntimeError("S3 storage backend requires optional dependency 'boto3' (install with: uv add boto3)") from exc
-        kwargs: dict[str, Any] = {}
-        if self.spec.endpoint_url:
-            kwargs["endpoint_url"] = self.spec.endpoint_url
-        if self.spec.region:
-            kwargs["region_name"] = self.spec.region
-        return boto3.client("s3", **kwargs)
+        with self._lock:
+            if self._client_instance is not None:
+                return self._client_instance
+            try:
+                import boto3  # type: ignore[import-not-found]
+            except ImportError as exc:
+                raise RuntimeError("S3 storage backend requires optional dependency 'boto3' (install with: uv add boto3)") from exc
+            session_kwargs: dict[str, Any] = {}
+            if self.spec.username:
+                session_kwargs["aws_access_key_id"] = self.spec.username
+            if self.spec.password is not None:
+                session_kwargs["aws_secret_access_key"] = self.spec.password
+            if self.spec.region:
+                session_kwargs["region_name"] = self.spec.region
+            session = boto3.session.Session(**session_kwargs)
+            client_kwargs: dict[str, Any] = {}
+            if self.spec.endpoint_url:
+                client_kwargs["endpoint_url"] = self.spec.endpoint_url
+            self._client_instance = session.client("s3", **client_kwargs)
+            return self._client_instance
 
     def _key(self, rel_dir: str, filename: str) -> str:
         rel = posixpath.join(rel_dir.replace("\\", "/").strip("/"), filename)
@@ -329,9 +370,7 @@ class S3StorageBackend(StorageBackend):
     def sync_item_dir(self, local_dir: Path, rel_dir: str) -> list[str]:
         s3 = self._s3_client()
         uploaded: list[str] = []
-        for path in sorted(local_dir.iterdir()):
-            if not path.is_file() or path.name.startswith("."):
-                continue
+        for path in _iter_uploadable_files(local_dir):
             key = self._key(rel_dir, path.name)
             s3.upload_file(str(path), self.bucket, key)
             uploaded.append(key)

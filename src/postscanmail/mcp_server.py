@@ -49,11 +49,22 @@ DESTRUCTIVE = ToolAnnotations(destructiveHint=True, idempotentHint=False)
 
 
 def _store() -> Store:
+    _s.ensure_storage_ready()
     return Store(_s.db_path)
 
 
 def _client() -> PostScanMailClient:
     return PostScanMailClient(_s.api_key, _s.base_url)
+
+
+def _contained_file(raw_path: str | None) -> Path | None:
+    if not raw_path:
+        return None
+    root = _s.data_dir.resolve()
+    target = Path(raw_path).resolve()
+    if not target.is_relative_to(root) or not target.is_file():
+        return None
+    return target
 
 
 def _item(row) -> dict[str, Any]:
@@ -115,10 +126,11 @@ def read_mail_text(mail_id: str, max_chars: int = 20000) -> str:
         row = st.get(mail_id)
     finally:
         st.close()
-    if row is None or not row["text_path"]:
+    text_path = _contained_file(row["text_path"]) if row is not None else None
+    if text_path is None:
         raise ValueError(f"no text for {mail_id}; run sync_mail")
     limit = max(0, max_chars)
-    return Path(row["text_path"]).read_text(errors="replace")[:limit]
+    return text_path.read_text(errors="replace")[:limit]
 
 
 @server.tool(annotations=RO)
@@ -145,7 +157,8 @@ def read_mail(mail_id: str, max_chars: int = 40000) -> dict[str, Any]:
     if row is None:
         raise ValueError(f"{mail_id} is not in the local archive; run sync_mail")
     d = _item(row)
-    text = Path(row["text_path"]).read_text(errors="replace") if row["text_path"] else ""
+    text_path = _contained_file(row["text_path"])
+    text = text_path.read_text(errors="replace") if text_path is not None else ""
     limit = max(0, max_chars)
     d["text"] = text[:limit]
     d["truncated"] = len(text) > limit
@@ -185,11 +198,12 @@ def view_mail_page(mail_id: str, page: int = 1, dpi: int = 110) -> Image:
         row = st.get(mail_id)
     finally:
         st.close()
-    if row is None or not row["pdf_path"]:
+    pdf_path = _contained_file(row["pdf_path"]) if row is not None else None
+    if pdf_path is None:
         raise ValueError(f"no PDF for {mail_id}; run sync_mail")
     if row["pages"] and not 1 <= page <= row["pages"]:
         raise ValueError(f"{mail_id} has {row['pages']} page(s)")
-    return _render_page(row["pdf_path"], page, max(50, min(dpi, 200)))
+    return _render_page(str(pdf_path), page, max(50, min(dpi, 200)))
 
 
 @server.tool(annotations=RO)
@@ -200,9 +214,10 @@ def view_mail_cover(mail_id: str) -> Image:
         row = st.get(mail_id)
     finally:
         st.close()
-    if row is None or not row["cover_path"]:
+    cover_path = _contained_file(row["cover_path"]) if row is not None else None
+    if cover_path is None:
         raise ValueError(f"no cover image for {mail_id}")
-    data = Path(row["cover_path"]).read_bytes()
+    data = cover_path.read_bytes()
     fmt = "png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "jpeg"
     return Image(data=data, format=fmt)
 
@@ -259,8 +274,9 @@ def sync_mail(ocr: bool = True, limit: int | None = None, force: bool = False) -
     Can take minutes on first run (OCR); use limit to process only the N newest items."""
     st = _store()
     try:
-        rep = syncmod.sync(_client(), st, _s, ocr=ocr, force=force, limit=limit)
-        return rep.__dict__
+        with _client() as c:
+            rep = syncmod.sync(c, st, _s, ocr=ocr, force=force, limit=limit)
+            return rep.__dict__
     finally:
         st.close()
 
@@ -271,15 +287,17 @@ def sync_mail(ocr: bool = True, limit: int | None = None, force: bool = False) -
 @server.tool(annotations=RO)
 def list_automation_rules() -> list[dict[str, Any]]:
     """Per-user automation settings: auto_scan, auto_shred, auto_discard, auto_ai_summary."""
-    return _client().list_system_rules()["data"]
+    with _client() as c:
+        return c.list_system_rules()["data"]
 
 
 @server.tool(annotations=DESTRUCTIVE)
 def set_automation_rule(automation_name: Literal["auto_scan", "auto_shred", "auto_discard", "auto_ai_summary"], is_active: bool) -> Any:
     """Enable or disable an automation rule for ALL users on the account."""
-    if is_active and automation_name in {"auto_shred","auto_discard"}:
+    if is_active and automation_name in {"auto_shred", "auto_discard"}:
         raise ValueError("Enable account-wide destructive automation interactively in the owner CLI or portal.")
-    return _client().set_system_rule(automation_name, is_active)
+    with _client() as c:
+        return c.set_system_rule(automation_name, is_active)
 
 
 def _address_for(mail_id: str, address_id: str | None) -> str:
@@ -344,15 +362,15 @@ def _confirmation_preview(action: str, mail_id: str, delete_digital_copy: bool) 
 @server.tool(annotations=BILLABLE)
 def open_items(mail_ids: list[str], address_id: str | None = None) -> Any:
     """Ask the mail center to open and scan the contents of unopened items (may incur scan fees)."""
-    client = _client()
-    return _batch_action(mail_ids, address_id, client.open_items)
+    with _client() as c:
+        return _batch_action(mail_ids, address_id, c.open_items)
 
 
 @server.tool()
 def cancel_open_items(mail_ids: list[str], address_id: str | None = None) -> Any:
     """Cancel pending open/scan requests."""
-    client = _client()
-    return _batch_action(mail_ids, address_id, client.cancel_open_items)
+    with _client() as c:
+        return _batch_action(mail_ids, address_id, c.cancel_open_items)
 
 
 @server.tool(annotations=DESTRUCTIVE)
@@ -366,14 +384,15 @@ def shred_item(
     get explicit user confirmation naming mail_id and sender, then re-call with confirmed_by_user=True."""
     if not confirmed_by_user:
         return _confirmation_preview("shred", mail_id, delete_digital_copy)
-    return _client().shred_item(_address_for(mail_id, address_id), mail_id, delete_digital_copy)
+    with _client() as c:
+        return c.shred_item(_address_for(mail_id, address_id), mail_id, delete_digital_copy)
 
 
 @server.tool()
 def cancel_shred_items(mail_ids: list[str], address_id: str | None = None) -> Any:
     """Cancel pending shred requests."""
-    client = _client()
-    return _batch_action(mail_ids, address_id, client.cancel_shred_items)
+    with _client() as c:
+        return _batch_action(mail_ids, address_id, c.cancel_shred_items)
 
 
 @server.tool(annotations=DESTRUCTIVE)
@@ -387,26 +406,29 @@ def discard_item(
     get explicit user confirmation naming mail_id and sender, then re-call with confirmed_by_user=True."""
     if not confirmed_by_user:
         return _confirmation_preview("discard", mail_id, delete_digital_copy)
-    return _client().discard_item(_address_for(mail_id, address_id), mail_id, delete_digital_copy)
+    with _client() as c:
+        return c.discard_item(_address_for(mail_id, address_id), mail_id, delete_digital_copy)
 
 
 @server.tool()
 def cancel_discard_items(mail_ids: list[str], address_id: str | None = None) -> Any:
     """Cancel pending discard requests."""
-    client = _client()
-    return _batch_action(mail_ids, address_id, client.cancel_discard_items)
+    with _client() as c:
+        return _batch_action(mail_ids, address_id, c.cancel_discard_items)
 
 
 @server.tool(annotations=BILLABLE)
 def rescan_item(mail_id: str, rescan_type: int = 2, comment: str | None = None, address_id: str | None = None) -> Any:
     """Request a rescan (e.g. blurry pages). rescan_type is PostScan Mail's integer code; their example uses 2."""
-    return _client().rescan_item(_address_for(mail_id, address_id), mail_id, rescan_type, comment)
+    with _client() as c:
+        return c.rescan_item(_address_for(mail_id, address_id), mail_id, rescan_type, comment)
 
 
 @server.tool()
 def cancel_rescan_item(mail_id: str, address_id: str | None = None) -> Any:
     """Cancel a pending rescan request."""
-    return _client().cancel_rescan_item(_address_for(mail_id, address_id), mail_id)
+    with _client() as c:
+        return c.cancel_rescan_item(_address_for(mail_id, address_id), mail_id)
 
 
 # ---- resources --------------------------------------------------------------

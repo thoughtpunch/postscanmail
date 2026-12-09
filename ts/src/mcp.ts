@@ -6,7 +6,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { loadDotenv, PostScanMailClient, PostScanMailError } from "./client.js";
+import { loadDotenv, PostScanMailClient, PostScanMailError, redactItemUrls } from "./client.js";
 
 loadDotenv();
 
@@ -49,20 +49,24 @@ server.registerTool(
     inputSchema: paging,
     annotations: { readOnlyHint: true },
   },
-  (a) => run(() => client().listItems(a)),
+  (a) =>
+    run(async () => {
+      const page = await client().listItems(a);
+      return { ...page, data: page.data.map(redactItemUrls) };
+    }),
 );
 
 server.registerTool(
   "get_item",
   {
     title: "Get mail item",
-    description: "Fetch a single mail item by mail_id, including its full AI summary and PDF link. Walks pages until found.",
+    description: "Fetch a single mail item by mail_id, including its full AI summary (signed URL query tokens redacted). Walks pages until found.",
     inputSchema: { mail_id: mailId },
     annotations: { readOnlyHint: true },
   },
   ({ mail_id }) =>
     run(async () => {
-      for await (const i of client().iterateItems()) if (i.mail_id === mail_id) return i;
+      for await (const i of client().iterateItems()) if (i.mail_id === mail_id) return redactItemUrls(i);
       throw new Error(`mail_id ${mail_id} not found`);
     }),
 );

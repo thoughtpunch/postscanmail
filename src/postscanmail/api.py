@@ -8,7 +8,9 @@ Live behaviour (observed 2026-11) differs from the docs in two ways, both handle
 
 from __future__ import annotations
 
+import logging
 import os
+import re
 import tempfile
 import time
 from pathlib import Path
@@ -20,8 +22,13 @@ import httpx
 
 from .config import DEFAULT_BASE_URL
 
+# Prevent httpx/httpcore from logging pre-signed download URLs at INFO level.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 SortOrder = Literal["asc", "desc"]
 AutomationName = Literal["auto_scan", "auto_shred", "auto_discard", "auto_ai_summary"]
+_ADDRESS_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 
 class PostScanMailError(Exception):
@@ -143,7 +150,10 @@ class PostScanMailClient:
     # ---- item actions (address-scoped) --------------------------------------
 
     def _action(self, address_id: int | str, action: str, body: dict[str, Any]) -> Any:
-        return self._request("POST", f"/addresses/{address_id}/items/actions/{action}", json=body)
+        addr = str(address_id)
+        if not _ADDRESS_ID_RE.fullmatch(addr):
+            raise ValueError("Invalid address_id")
+        return self._request("POST", f"/addresses/{addr}/items/actions/{action}", json=body)
 
     def open_items(self, address_id: int | str, mail_ids: list[str]) -> Any:
         return self._action(address_id, "open", {"mail_ids": mail_ids})
@@ -178,11 +188,12 @@ class PostScanMailClient:
         """Fetch a signed asset without credentials, validating it before replacement."""
         dest = Path(dest)
         origin = self._http.base_url.host
+        expected_port = self._http.base_url.port or 443
         tmp = None
         try:
             for _ in range(4):
                 parts = urlsplit(url)
-                if (parts.scheme != "https" or parts.hostname != origin or parts.port not in (None, 443)
+                if (parts.scheme != "https" or parts.hostname != origin or (parts.port or 443) != expected_port
                         or parts.username is not None or parts.password is not None):
                     raise ValueError("Unapproved asset origin")
                 with httpx.stream("GET", url, timeout=120, follow_redirects=False) as response:
@@ -191,7 +202,7 @@ class PostScanMailClient:
                         continue
                     if response.status_code != 200:
                         raise RuntimeError(f"Asset download returned HTTP {response.status_code}")
-                    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as output:
+                    with tempfile.NamedTemporaryFile(dir=dest.parent, prefix=".tmp-", delete=False) as output:
                         tmp = Path(output.name)
                         for chunk in response.iter_bytes():
                             if output.tell() + len(chunk) > 128 * 1024**2:

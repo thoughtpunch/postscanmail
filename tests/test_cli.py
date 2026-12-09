@@ -42,9 +42,17 @@ class CliTests(unittest.TestCase):
         store.reindex_fts("7")
         store.close()
 
+        self.download_fn = None
+
+        def make_client(*a, **kw):
+            c = self.api.client()
+            if self.download_fn is not None:
+                c.download = self.download_fn  # type: ignore[method-assign]
+            return c
+
         self.patches = [
             mock.patch.object(cli, "settings", lambda: self.settings),
-            mock.patch.object(cli, "PostScanMailClient", lambda *a, **kw: self.client),
+            mock.patch.object(cli, "PostScanMailClient", make_client),
         ]
         for p in self.patches:
             p.start()
@@ -120,7 +128,7 @@ class CliTests(unittest.TestCase):
             Path(dest).write_bytes(b"%PDF-1.4\n%%EOF" if str(dest).endswith(".pdf") else b"\xff\xd8\xff\xd9")
             return 14
 
-        self.client.download = fake_dl  # type: ignore[method-assign]
+        self.download_fn = fake_dl
         with (
             mock.patch.object(archive, "extract_text", lambda pdf, **kw: ("synced text", "fake")),
             mock.patch.object(archive, "pdf_pages", lambda pdf: 1),
@@ -135,7 +143,7 @@ class CliTests(unittest.TestCase):
         def boom(url, dest):
             raise RuntimeError("down")
 
-        self.client.download = boom  # type: ignore[method-assign]
+        self.download_fn = boom
         r = self.run_cli("sync", "--force", "-j", "1")
         self.assertEqual(r.exit_code, 1)
 

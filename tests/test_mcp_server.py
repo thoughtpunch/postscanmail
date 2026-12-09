@@ -48,9 +48,17 @@ class McpServerUnitTests(unittest.TestCase):
         store.upsert_item(self.api.items[1])
         store.close()
 
+        self.download_fn = None
+
+        def make_client():
+            c = self.api.client()
+            if self.download_fn is not None:
+                c.download = self.download_fn  # type: ignore[method-assign]
+            return c
+
         self.patches = [
             mock.patch.object(mcp_server, "_s", self.s),
-            mock.patch.object(mcp_server, "_client", lambda: self.client),
+            mock.patch.object(mcp_server, "_client", make_client),
         ]
         for p in self.patches:
             p.start()
@@ -79,6 +87,16 @@ class McpServerUnitTests(unittest.TestCase):
         self.assertEqual(mcp_server.read_mail_text("10", max_chars=-5), "")
         with self.assertRaises(ValueError):
             mcp_server.read_mail_text("11")
+
+        # Tampered text_path outside data_dir must be rejected
+        with tempfile.NamedTemporaryFile(mode="w") as outside:
+            outside.write("host-secret")
+            outside.flush()
+            st = Store(self.s.db_path)
+            st.set_files("11", text_path=outside.name)
+            st.close()
+            with self.assertRaises(ValueError):
+                mcp_server.read_mail_text("11")
 
         full = mcp_server.read_mail("10", max_chars=10)
         self.assertTrue(full["truncated"])
@@ -144,7 +162,7 @@ class McpServerUnitTests(unittest.TestCase):
             Path(dest).write_bytes(b"%PDF-1.4\n%%EOF" if str(dest).endswith(".pdf") else b"\xff\xd8\xff\xd9")
             return 14
 
-        self.client.download = fake_dl  # type: ignore[method-assign]
+        self.download_fn = fake_dl
         with (
             mock.patch.object(archive, "extract_text", lambda pdf, **kw: ("ocr text", "fake")),
             mock.patch.object(archive, "pdf_pages", lambda pdf: 1),
