@@ -10,9 +10,19 @@ All local retrieval tools run **completely offline** against the SQLite + FTS5 a
 
 ## Client Setup
 
-> **Secret hygiene:** `POSTSCANMAIL_API_KEY` is read automatically from `.env` in the repository root (or your environment). Do **not** embed API keys in MCP client configuration files.
+> **Secret hygiene:** `POSTSCANMAIL_API_KEY` is read automatically from `~/.config/postscanmail/.env` (Homebrew installs), `.env` in the repository root, or your environment. Do **not** embed API keys in MCP client configuration files.
 
-### Claude Code
+### Homebrew Installs (macOS & Linux)
+
+If you installed via `brew install thoughtpunch/tap/postscanmail`, register the linked binary directly (use `/usr/local/bin/postscanmail-mcp` on Intel macOS):
+
+```sh
+claude mcp add --scope user postscanmail -- /opt/homebrew/bin/postscanmail-mcp
+codex mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
+agy mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
+```
+
+### Claude Code (Source Checkout)
 
 Register globally across all projects (user scope):
 

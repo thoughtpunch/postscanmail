@@ -7,7 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
+
+- **Homebrew Tap Installation (`brew install thoughtpunch/tap/postscanmail`)**:
+  - Published formula in [`thoughtpunch/homebrew-tap`](https://github.com/thoughtpunch/homebrew-tap) bundling Python 3.13, `poppler`, and `tesseract` alongside `psm` and `postscanmail-mcp`.
+  - Updated `psm schedule install` (`schedule.py`) to detect installed package binaries (Homebrew / `uv tool` / wheel) directly instead of requiring a git checkout and `uv`.
+  - Documented Homebrew installation, `~/.config/postscanmail/.env` setup, and direct MCP registration in `README.md` and `docs/MCP.md`.
 
 - **5-Destination Configurable Storage (`storage.py`, `MAIL_STORAGE_PATH`)**:
   - Supports `local`/`file://`, `mnt://` (mount-verified NAS/SMB/NFS/external volumes), `ftp://`/`ftps://` (stdlib `ftplib`), `webdav://`/`webdavs://` (Nextcloud/Synology over `httpx`), and `s3://` (AWS S3/R2/MinIO/B2 via optional `boto3`).
@@ -71,5 +78,6 @@ Initial public open-source release of `postscanmail` — CLI, local OCR archive,
   - Comprehensive offline test suite (including end-to-end stdio MCP protocol verification) with 100% statement coverage across all Python modules.
   - TypeScript companion package (`ts/`) targeting the same PostScan Mail REST API.
 
-[Unreleased]: https://github.com/thoughtpunch/postscanmail/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/thoughtpunch/postscanmail/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.2.0
 [0.1.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.1.0

@@ -10,7 +10,7 @@ import { loadDotenv, PostScanMailClient, PostScanMailError, redactItemUrls } fro
 
 loadDotenv();
 
-const server = new McpServer({ name: "postscanmail", version: "0.1.0" });
+const server = new McpServer({ name: "postscanmail", version: "0.2.0" });
 
 let _client: PostScanMailClient | undefined;
 const client = () => (_client ??= new PostScanMailClient());
