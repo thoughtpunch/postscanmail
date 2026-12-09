@@ -52,6 +52,23 @@ PostScan Mail publishes a REST API ([PostScanMail/api-docs](https://github.com/P
 
 ## Quickstart
 
+### Homebrew (macOS & Linux — Recommended)
+
+Installs `psm`, `postscanmail-mcp`, Python, `poppler`, and `tesseract` in one command:
+
+```sh
+brew install thoughtpunch/tap/postscanmail
+
+mkdir -p ~/.config/postscanmail
+printf 'POSTSCANMAIL_API_KEY=your_api_key_here\n' > ~/.config/postscanmail/.env
+chmod 600 ~/.config/postscanmail/.env
+
+psm sync                        # download scans, OCR, organize folders, build FTS5 index
+psm stats                       # inspect archive counts and date range
+```
+
+### From Source (`uv`)
+
 ```sh
 git clone https://github.com/thoughtpunch/postscanmail.git
 cd postscanmail
@@ -65,7 +82,7 @@ uv run psm sync                 # download scans, OCR, organize folders, build F
 uv run psm stats                # inspect archive counts and date range
 ```
 
-Optional global install so `psm` and `postscanmail-mcp` are on your `PATH`:
+Optional global install from a local checkout so `psm` and `postscanmail-mcp` are on your `PATH`:
 
 ```sh
 uv tool install --editable .
@@ -81,7 +98,17 @@ uv tool install --editable .
 
 ## MCP Setup (Claude, Codex & Antigravity)
 
-> Your API key stays in `.env`—never embed secrets inside MCP client configs.
+> Your API key stays in `~/.config/postscanmail/.env` (Homebrew) or `.env` (source checkout)—never embed secrets inside MCP client configs.
+
+If installed via **Homebrew**, point clients directly at `$(brew --prefix)/bin/postscanmail-mcp` (e.g. `/opt/homebrew/bin/postscanmail-mcp`):
+
+```sh
+claude mcp add --scope user postscanmail -- /opt/homebrew/bin/postscanmail-mcp
+codex mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
+agy mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
+```
+
+If running from a **source checkout (`uv`)**:
 
 ### Claude Code
 
