@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Updated repository hero header (`assets/header.png`) to a Swiss/industrial schematic diagram showing physical mail flowing through local OCR + AI Agent (MCP) into structured address, data, and SQLite FTS5 archive outputs.
+
 ## [0.3.1] - 2026-12-09
 
 ### Fixed
