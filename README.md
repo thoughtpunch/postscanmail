@@ -6,6 +6,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+" /></a>
   <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-27%20Tools%20%7C%205%20Prompts%20%7C%207%20Resources-14B8A6" alt="MCP Ready" /></a>
+  <a href="https://glama.ai/mcp/servers/thoughtpunch/postscanmail-mcp"><img src="https://glama.ai/mcp/servers/thoughtpunch/postscanmail-mcp/badges/score.svg" alt="Glama MCP Server" /></a>
   <a href="docs/SLASH_COMMANDS.md"><img src="https://img.shields.io/badge/Clients-Claude%20%7C%20Codex%20%7C%20Antigravity-F59E0B" alt="Claude, Codex, and Antigravity" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail-mcp/ci.yml?label=CI" alt="CI" /></a>
 </p>
@@ -193,6 +194,12 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json` (use th
 ```
 
 Ready-to-copy configs for all clients live in [examples/mcp/](examples/mcp/), and the full tool/resource/prompt catalog is in [docs/MCP.md](docs/MCP.md).
+
+You can also browse `postscanmail-mcp`'s tools, check its quality score, or test it online using MCP Inspector on its [Glama MCP server listing](https://glama.ai/mcp/servers/thoughtpunch/postscanmail-mcp):
+
+<a href="https://glama.ai/mcp/servers/thoughtpunch/postscanmail-mcp">
+  <img width="380" height="200" src="https://glama.ai/mcp/servers/thoughtpunch/postscanmail-mcp/badge" alt="postscanmail-mcp MCP server on Glama" />
+</a>
 
 ### MCP Capabilities Overview
 
