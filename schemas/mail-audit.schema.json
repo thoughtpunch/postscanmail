@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-audit.schema.json",
+  "title": "MailAuditReport",
+  "description": "Scan-quality, OCR coverage, resolution, and physical-holding audit report.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items",
+    "missing_pdf",
+    "missing_cover",
+    "missing_text",
+    "thin_text",
+    "envelope_only",
+    "resolution_bands",
+    "low_res",
+    "held_at_facility",
+    "status_counts"
+  ],
+  "properties": {
+    "items": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "missing_pdf": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missing_cover": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "missing_text": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "thin_text": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "envelope_only": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "resolution_bands": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "low_res": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuditRow"
+      }
+    },
+    "held_at_facility": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/AuditRow"
+      }
+    },
+    "status_counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  },
+  "$defs": {
+    "AuditRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mail_id",
+        "received",
+        "status",
+        "sender",
+        "has_pdf",
+        "has_cover",
+        "pages",
+        "text_chars",
+        "min_ppi",
+        "envelope_only",
+        "held"
+      ],
+      "properties": {
+        "mail_id": {
+          "type": "string"
+        },
+        "received": {
+          "type": "string"
+        },
+        "status": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "has_pdf": {
+          "type": "boolean"
+        },
+        "has_cover": {
+          "type": "boolean"
+        },
+        "pages": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "text_chars": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "min_ppi": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "envelope_only": {
+          "type": "boolean"
+        },
+        "held": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

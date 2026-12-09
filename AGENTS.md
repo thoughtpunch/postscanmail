@@ -7,6 +7,7 @@ this repo. `CLAUDE.md` has the project map; this file is about how to behave.
 
 - Run the tests: `uv run python -m unittest discover -s tests -t . -v`. They are fast and offline.
 - Check coverage: `uv run coverage run -m unittest discover -s tests -t . && uv run coverage report -m --fail-under=100`.
+- Keep `CHANGELOG.md` (under `## [Unreleased]`) and `README.md` updated as you ship changes, and commit cleanly on a feature branch for a PR into protected `main`.
 - The live PostScan Mail API differs from its docs. Trust `src/postscanmail/api.py` and
   `docs/API_NOTES.md` over https://github.com/PostScanMail/api-docs when they disagree.
 - The user's real mail archive defaults to `~/Documents/postscanmail` (or `$PSM_DATA_DIR`). Do not

@@ -19,6 +19,7 @@ from typing import Any, Callable
 from . import archive
 from .api import PostScanMailClient
 from .config import Settings
+from .storage import StorageBackend
 from .store import Store
 
 log = logging.getLogger("postscanmail.sync")
@@ -30,6 +31,7 @@ class SyncReport:
     new: int = 0
     downloaded: int = 0
     ocr: int = 0
+    uploaded: int = 0
     new_ids: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -70,16 +72,27 @@ def _write_text(path, text):
     tmp.replace(path)
 
 
-def process_item(client: PostScanMailClient, store: Store, s: Settings, rec: dict[str, Any], *, ocr: bool = True, force: bool = False) -> dict[str, Any]:
-    """Download cover + PDF, extract text, write meta, link by sender, index. Idempotent."""
+def process_item(
+    client: PostScanMailClient,
+    store: Store,
+    s: Settings,
+    rec: dict[str, Any],
+    *,
+    ocr: bool = True,
+    force: bool = False,
+    storage: StorageBackend | None = None,
+) -> dict[str, Any]:
+    """Download cover + PDF, extract text, write meta, link by sender, mirror to storage, index. Idempotent."""
     mail_id = str(rec["mail_id"])
+    backend = storage or s.storage_backend()
     dest = archive.item_dir(s.mail_dir, rec)
     dest.mkdir(parents=True, exist_ok=True)
     row = store.get(mail_id)
-    out: dict[str, Any] = {"mail_id": mail_id, "downloaded": False, "ocr": False}
+    out: dict[str, Any] = {"mail_id": mail_id, "downloaded": False, "ocr": False, "uploaded": 0}
 
     archive.write_meta(dest, rec)
-    archive.link_by_sender(s.by_sender_dir, rec, dest)
+    if backend.supports_symlinks:
+        archive.link_by_sender(s.by_sender_dir, rec, dest)
 
     cover = dest / "cover.jpg"
     if rec.get("cover_image") and (force or not cover.is_file()):
@@ -90,8 +103,9 @@ def process_item(client: PostScanMailClient, store: Store, s: Settings, rec: dic
         client.download(rec["pdf_content"], pdf)
         out["downloaded"] = True
 
+    rel_dir = str(dest.relative_to(s.data_dir))
     fields: dict[str, Any] = {
-        "dir": str(dest.relative_to(s.data_dir)),
+        "dir": rel_dir,
         "cover_path": str(cover) if cover.is_file() else None,
         "pdf_path": str(pdf) if pdf.is_file() else None,
     }
@@ -118,6 +132,8 @@ def process_item(client: PostScanMailClient, store: Store, s: Settings, rec: dic
     if ocr and pdf.is_file() and text_file.is_file():
         if not fingerprint.is_file() or fingerprint.read_text().strip() != digest:
             _write_text(fingerprint, digest)
+    if backend.spec.is_remote:
+        out["uploaded"] = len(backend.sync_item_dir(dest, rel_dir))
     store.set_files(mail_id, **fields)
     store.reindex_fts(mail_id)
     return out
@@ -140,6 +156,9 @@ def _sync_locked(
 ) -> SyncReport:
     report = SyncReport()
     say = progress or (lambda m: None)
+    backend = s.storage_backend()
+    if s.storage_engine == "mnt":
+        backend.check()
     s.mail_dir.mkdir(parents=True, exist_ok=True)
 
     records = _census(client)
@@ -198,7 +217,7 @@ def _sync_locked(
         st = Store(s.db_path)
         try:
             key = str(rec["mail_id"])
-            result = process_item(client, st, s, rec, ocr=ocr, force=force or key in refresh)
+            result = process_item(client, st, s, rec, ocr=ocr, force=force or key in refresh, storage=backend)
             with st.db:
                 st.db.execute("INSERT OR REPLACE INTO media_revision VALUES(?,?,?)", (key, revisions[key], time.time()))
             return result
@@ -215,6 +234,7 @@ def _sync_locked(
                 res = fut.result()
                 report.downloaded += res["downloaded"]
                 report.ocr += res["ocr"]
+                report.uploaded += res["uploaded"]
                 if res["downloaded"] or res["ocr"]:
                     say(f"[{done}/{len(records)}] {rec['mail_id']} {rec.get('sender_name') or ''}  dl={res['downloaded']} ocr={res['ocr']}")
             except Exception as e:  # keep going; report at the end
@@ -227,10 +247,25 @@ def _sync_locked(
 
 
 def sync(client, store, s, **options):
+    s.data_dir.mkdir(parents=True, exist_ok=True)
     lock = s.data_dir / ".sync.lock"
     with lock.open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return _sync_locked(client, store, s, **options)
+
+
+def push_to_storage(store: Store, s: Settings, storage: StorageBackend | None = None) -> dict[str, int]:
+    """Push all locally archived item folders to the configured storage destination."""
+    backend = storage or s.storage_backend()
+    items = 0
+    files = 0
+    for row in store.db.execute("SELECT dir FROM items WHERE dir IS NOT NULL").fetchall():
+        rel_dir = row["dir"]
+        local_dir = s.data_dir / rel_dir
+        if local_dir.is_dir():
+            files += len(backend.sync_item_dir(local_dir, rel_dir))
+            items += 1
+    return {"items": items, "files_uploaded": files}
 
 
 def reindex_all(store: Store, s: Settings) -> int:

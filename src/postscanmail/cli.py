@@ -13,6 +13,7 @@ from rich.table import Table
 
 from . import audit as auditmod
 from . import schedule as sched
+from . import schemas as schemamod
 from . import sync as syncmod
 from .api import AutomationName, PostScanMailClient, PostScanMailError
 from .config import Settings, redact_signed_urls, settings
@@ -55,7 +56,8 @@ pass_ctx = click.make_pass_decorator(Ctx)
 def main(ctx: click.Context, json_out: bool) -> None:
     """PostScan Mail: sync, search and manage your virtual mailbox.
 
-    Data lives in $PSM_DATA_DIR (default ~/Documents/postscanmail). API key from POSTSCANMAIL_API_KEY in .env.
+    Storage destination is configured via MAIL_STORAGE_PATH (local/file, mnt, ftp/ftps, webdav/webdavs, s3)
+    or PSM_DATA_DIR (default ~/Documents/postscanmail). API key from POSTSCANMAIL_API_KEY in .env.
     """
     ctx.obj = Ctx(json_out)
 
@@ -229,6 +231,80 @@ def passages(ctx: Ctx, query: tuple[str, ...], limit: int) -> None:
     for h in hits:
         con.rule(f"[bold]{h.mail_id}[/] p{h.page}  {h.sender or ''}  {(h.received_at or '')[:10]}")
         con.print(h.text.strip())
+
+
+# ---- storage & JSON schemas -------------------------------------------------
+
+
+@main.group()
+def storage() -> None:
+    """Inspect, verify, or sync with the configured MAIL_STORAGE_PATH backend."""
+
+
+@storage.command("info")
+@pass_ctx
+def storage_info_cmd(ctx: Ctx) -> None:
+    """Show the active storage engine, redacted destination path, and local cache directory."""
+    ctx.out(ctx.s.storage_backend().info())
+
+
+@storage.command("check")
+@pass_ctx
+def storage_check_cmd(ctx: Ctx) -> None:
+    """Verify destination reachability, mount point, or credentials."""
+    ctx.out(ctx.s.storage_backend().check())
+
+
+@storage.command("push")
+@pass_ctx
+def storage_push_cmd(ctx: Ctx) -> None:
+    """Push all locally archived items to the configured storage backend."""
+    ctx.out(syncmod.push_to_storage(ctx.store, ctx.s))
+
+
+@main.group()
+def schema() -> None:
+    """Inspect or export Draft 2020-12 JSON Schemas for physical mail, addresses, and archive entities."""
+
+
+@schema.command("list")
+@pass_ctx
+def schema_list_cmd(ctx: Ctx) -> None:
+    """List available JSON Schema definitions."""
+    items = schemamod.list_schemas()
+    if ctx.json:
+        return ctx.out(items)
+    _table("schemas", ["name", "title", "description"], [(s["name"], s["title"], s["description"]) for s in items])
+
+
+@schema.command("show")
+@pass_ctx
+@click.argument("name", default="bundle")
+def schema_show_cmd(ctx: Ctx, name: str) -> None:
+    """Print the Draft 2020-12 JSON Schema for NAME (default: bundle)."""
+    ctx.out(schemamod.get_schema(name))
+
+
+@schema.command("export")
+@pass_ctx
+@click.argument("dest_dir", default="schemas", type=click.Path(path_type=Path))
+def schema_export_cmd(ctx: Ctx, dest_dir: Path) -> None:
+    """Write all .schema.json files into DEST_DIR."""
+    written = schemamod.export_schemas(dest_dir)
+    if ctx.json:
+        return ctx.out([str(p) for p in written])
+    con.print(f"exported {len(written)} schema files to {dest_dir}")
+
+
+@schema.command("item")
+@pass_ctx
+@click.argument("mail_id")
+def schema_item_cmd(ctx: Ctx, mail_id: str) -> None:
+    """Output one mail item as a PhysicalMailItem JSON Schema-conformant document."""
+    row = ctx.store.get(mail_id)
+    if row is None:
+        raise click.ClickException(f"{mail_id} not in local index; run `psm sync`")
+    ctx.out(schemamod.mail_item_document(row, ctx.s.storage_backend().info()))
 
 
 # ---- scheduled sync ---------------------------------------------------------

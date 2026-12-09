@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/storage-config.schema.json",
+  "title": "StorageConfig",
+  "description": "Configured storage engine and destination resolved from MAIL_STORAGE_PATH / MAIL_STORAGE_ENGINE.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "engine",
+    "path",
+    "local_cache_dir",
+    "remote",
+    "supports_symlinks",
+    "supported_engines"
+  ],
+  "properties": {
+    "engine": {
+      "type": "string",
+      "enum": [
+        "local",
+        "mnt",
+        "ftp",
+        "webdav",
+        "s3"
+      ],
+      "description": "Active storage backend engine (local, mnt, ftp, webdav, or s3)."
+    },
+    "path": {
+      "type": "string",
+      "description": "Configured destination path or credential-redacted URI."
+    },
+    "local_cache_dir": {
+      "type": "string",
+      "description": "Local directory holding index.db and staged OCR artifacts."
+    },
+    "remote": {
+      "type": "boolean",
+      "description": "True when archived files are mirrored to a remote destination (ftp, webdav, s3)."
+    },
+    "supports_symlinks": {
+      "type": "boolean",
+      "description": "Whether the destination natively preserves relative by-sender symlinks."
+    },
+    "supported_engines": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "local",
+          "mnt",
+          "ftp",
+          "webdav",
+          "s3"
+        ]
+      }
+    },
+    "endpoint_url": {
+      "type": "string",
+      "description": "Optional custom S3-compatible endpoint URL (redacted)."
+    },
+    "verified": {
+      "type": "boolean",
+      "description": "Present after running a live reachability or mount check."
+    }
+  }
+}

@@ -102,6 +102,10 @@ class McpServerUnitTests(unittest.TestCase):
         self.assertEqual(rep["items"], 2)
         self.assertEqual(rep["missing_pdf"], ["11"])
 
+        self.assertEqual(mcp_server.storage_info()["engine"], "local")
+        self.assertTrue(mcp_server.storage_info(verify=True)["verified"])
+        self.assertEqual(mcp_server.get_schema("mailing-address")["title"], "MailingAddress")
+
     def test_view_page_and_cover_tools(self):
         def fake_pdftoppm(cmd, **kw):
             out_prefix = Path(cmd[-1])
@@ -198,6 +202,12 @@ class McpServerUnitTests(unittest.TestCase):
         self.assertEqual(meta["mail_id"], "10")
         stats = json.loads(mcp_server.mail_stats_resource())
         self.assertEqual(stats["items"], 2)
+        self.assertEqual(json.loads(mcp_server.storage_resource())["engine"], "local")
+        self.assertGreaterEqual(len(json.loads(mcp_server.schemas_catalog_resource())), 7)
+        self.assertEqual(json.loads(mcp_server.schema_resource("physical-mail"))["title"], "PhysicalMailItem")
+        self.assertEqual(json.loads(mcp_server.mail_schema_doc_resource("10"))["mail_id"], "10")
+        with self.assertRaises(ValueError):
+            mcp_server.mail_schema_doc_resource("999")
 
         self.assertIn("recent_mail(days=30)", mcp_server.mail_digest(days=30))
         self.assertIn("shred_item", mcp_server.mail_triage())
@@ -249,8 +259,10 @@ class McpStdioProtocolTests(unittest.TestCase):
 
                         tools = await session.list_tools()
                         tool_names = {t.name for t in tools.tools}
-                        self.assertEqual(len(tool_names), 23)
+                        self.assertEqual(len(tool_names), 25)
                         self.assertIn("audit_mail", tool_names)
+                        self.assertIn("storage_info", tool_names)
+                        self.assertIn("get_schema", tool_names)
                         self.assertIn("search_passages", tool_names)
                         by_name = {t.name: t for t in tools.tools}
                         self.assertTrue(by_name["shred_item"].annotations.destructive_hint)
@@ -266,7 +278,16 @@ class McpStdioProtocolTests(unittest.TestCase):
                         self.assertIn("recent_mail(days=7)", p_res.messages[0].content.text)
 
                         res_list = await session.list_resources()
-                        self.assertIn("psm://stats", {str(r.uri) for r in res_list.resources})
+                        uris = {str(r.uri) for r in res_list.resources}
+                        self.assertIn("psm://stats", uris)
+                        self.assertIn("psm://storage", uris)
+                        self.assertIn("psm://schemas", uris)
+
+                        schema_res = await session.read_resource("psm://schemas/physical-mail")
+                        self.assertEqual(json.loads(schema_res.contents[0].text)["title"], "PhysicalMailItem")
+
+                        sdoc_res = await session.read_resource("psm://mail/42/schema-doc")
+                        self.assertEqual(json.loads(sdoc_res.contents[0].text)["address"]["address_id"], "9001")
 
                         stats_res = await session.read_resource("psm://stats")
                         self.assertEqual(json.loads(stats_res.contents[0].text)["items"], 1)

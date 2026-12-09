@@ -19,6 +19,7 @@ from mcp.types import ToolAnnotations
 
 from . import __version__
 from . import audit as auditmod
+from . import schemas as schemamod
 from . import sync as syncmod
 from .api import PostScanMailClient
 from .config import Settings, settings
@@ -237,6 +238,21 @@ def audit_mail(low_ppi: int = 100, thin_chars: int = 300) -> dict[str, Any]:
         st.close()
 
 
+@server.tool(annotations=RO)
+def storage_info(verify: bool = False) -> dict[str, Any]:
+    """Return the configured MAIL_STORAGE_PATH destination and engine (local, mnt, ftp, webdav, s3).
+    Set verify=True to check destination reachability or mount status."""
+    backend = _s.storage_backend()
+    return backend.check() if verify else backend.info()
+
+
+@server.tool(annotations=RO)
+def get_schema(name: str = "bundle") -> dict[str, Any]:
+    """Return a Draft 2020-12 JSON Schema describing physical mail, mailing addresses, passages, audits, automation rules, or storage config.
+    Valid names: physical-mail, mailing-address, mail-passage, mail-audit, storage-config, automation-rule, bundle."""
+    return schemamod.get_schema(name)
+
+
 @server.tool()
 def sync_mail(ocr: bool = True, limit: int | None = None, force: bool = False) -> dict[str, Any]:
     """Pull the latest items from PostScan Mail, download new scans, OCR and index them. Idempotent.
@@ -412,6 +428,37 @@ def mail_meta_resource(mail_id: str) -> str:
 def mail_stats_resource() -> str:
     """Archive statistics summary as JSON."""
     return json.dumps(mail_stats(), indent=2, default=str)
+
+
+@server.resource("psm://storage", mime_type="application/json")
+def storage_resource() -> str:
+    """Configured storage engine and destination as JSON."""
+    return json.dumps(storage_info(verify=False), indent=2, default=str)
+
+
+@server.resource("psm://schemas", mime_type="application/json")
+def schemas_catalog_resource() -> str:
+    """Catalog of all Draft 2020-12 JSON Schemas exposed by this server."""
+    return json.dumps(schemamod.list_schemas(), indent=2)
+
+
+@server.resource("psm://schemas/{name}", mime_type="application/schema+json")
+def schema_resource(name: str) -> str:
+    """Draft 2020-12 JSON Schema for a specific PostScan Mail entity or 'bundle'."""
+    return json.dumps(schemamod.get_schema(name), indent=2)
+
+
+@server.resource("psm://mail/{mail_id}/schema-doc", mime_type="application/json")
+def mail_schema_doc_resource(mail_id: str) -> str:
+    """PhysicalMailItem JSON Schema-conformant document for one mail item."""
+    st = _store()
+    try:
+        row = st.get(mail_id)
+        if row is None:
+            raise ValueError(f"{mail_id} is not in the local archive; run sync_mail")
+        return json.dumps(schemamod.mail_item_document(row, _s.storage_backend().info()), indent=2, default=str)
+    finally:
+        st.close()
 
 
 # ---- prompts (MCP slash commands) -------------------------------------------
