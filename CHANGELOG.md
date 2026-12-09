@@ -5,6 +5,25 @@ All notable changes to `postscanmail` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **5-Destination Configurable Storage (`storage.py`, `MAIL_STORAGE_PATH`)**:
+  - Supports `local`/`file://`, `mnt://` (mount-verified NAS/SMB/NFS/external volumes), `ftp://`/`ftps://` (stdlib `ftplib`), `webdav://`/`webdavs://` (Nextcloud/Synology over `httpx`), and `s3://` (AWS S3/R2/MinIO/B2 via optional `boto3`).
+  - CLI commands: `psm storage info`, `psm storage check`, `psm storage push`.
+  - MCP tool `storage_info(verify=False)` and resource `psm://storage` with automatic credential redaction.
+  - Documentation in `docs/STORAGE.md` and expanded `.env.example`.
+- **Draft 2020-12 JSON Schemas (`schemas.py`, `schemas/*.schema.json`)**:
+  - Machine-verified schemas for `PhysicalMailItem`, `MailingAddress`, `MailPassage`, `MailAuditReport`, `StorageConfig`, `AutomationRule`, and the unified `PostScanMailSchemaBundle`.
+  - CLI commands: `psm schema list`, `psm schema show [name]`, `psm schema item <mail_id>`, `psm schema export <dir>`.
+  - MCP tool `get_schema(name="bundle")` and resources `psm://schemas`, `psm://schemas/{name}`, and `psm://mail/{mail_id}/schema-doc` (MCP server now exposes 25 tools, 7 resources, and 4 prompts).
+  - Documentation in `docs/SCHEMAS.md`.
+- **Community & Legal Clarity**:
+  - Added `CONTRIBUTORS.md` recognizing maintainers and contributors.
+  - Added explicit non-affiliation and trademark disclaimer in `README.md` and `docs/MCP.md` pointing developers to PostScan Mail's official repositories (`api-docs`, `api-examples`, `postman-collection`).
+  - Enabled `main` branch protection requiring pull requests, blocking force pushes/deletions, and gating merges on all 5 CI jobs.
+
 ## [0.1.0] - 2026-12-08
 
 Initial public open-source release of `postscanmail` — CLI, local OCR archive, SQLite/FTS5 search index, and MCP server for PostScan Mail.
@@ -38,4 +57,5 @@ Initial public open-source release of `postscanmail` — CLI, local OCR archive,
   - Comprehensive offline test suite (including end-to-end stdio MCP protocol verification) with 100% statement coverage across all Python modules.
   - TypeScript companion package (`ts/`) targeting the same PostScan Mail REST API.
 
+[Unreleased]: https://github.com/thoughtpunch/postscanmail/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.1.0
