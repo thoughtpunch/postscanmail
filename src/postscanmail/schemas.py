@@ -312,7 +312,13 @@ def mail_item_document(row: sqlite3.Row | dict[str, Any], storage_info: dict[str
     """Project a local Store item row into a PhysicalMailItem JSON Schema-conformant document."""
     d = dict(row)
     raw_summary = d.get("ai_summary")
-    summary = json.loads(raw_summary) if isinstance(raw_summary, str) else list(raw_summary or [])
+    decoded = json.loads(raw_summary) if isinstance(raw_summary, str) else raw_summary
+    if decoded is None:
+        summary: list[str] = []
+    elif isinstance(decoded, list):
+        summary = [str(x) for x in decoded]
+    else:
+        summary = [str(decoded)]
     ocr_engine = d.get("ocr_engine")
     if ocr_engine not in ("pdftotext", "vision", "tesseract"):
         ocr_engine = None

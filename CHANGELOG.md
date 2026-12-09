@@ -24,6 +24,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added explicit non-affiliation and trademark disclaimer in `README.md` and `docs/MCP.md` pointing developers to PostScan Mail's official repositories (`api-docs`, `api-examples`, `postman-collection`).
   - Enabled `main` branch protection requiring pull requests, blocking force pushes/deletions, and gating merges on all 5 CI jobs.
 
+### Fixed & Hardened
+
+- **Storage & transport security**:
+  - Enforced default TLS certificate and hostname verification (`ssl.create_default_context()`) on `ftps://` connections, URL-decoded FTP base directories, and made FTP connection teardown resilient to dead sockets.
+  - Preserved `https://` when `MAIL_STORAGE_ENGINE=webdav` is set explicitly, percent-encoded WebDAV path segments (fixing `#`, `%`, `&`, and spaces in sender names), and required 2xx status codes on WebDAV `OPTIONS`/`PUT` (preventing silent `307` redirect success).
+  - Wired `MAIL_STORAGE_USER`, `MAIL_STORAGE_PASSWORD`, and `MAIL_STORAGE_REGION` into a thread-safe cached `boto3.session.Session` client for S3.
+  - Enforced mount verification before any `mkdir`, `.sync.lock`, or `Store` initialization when `MAIL_STORAGE_ENGINE=mnt`, and made `storage check` strictly read-only.
+  - Added path-containment and non-symlink checks across `storage push`, remote uploads, and MCP file reads, plus `.sync.lock` protection on `storage push` and friendly lock-contention errors.
+  - Validated `address_id` format against path traversal/injection in both Python and TypeScript API clients, enforced API port matching on signed asset downloads, suppressed `httpx`/`httpcore` INFO logging of signed URLs, and hardened the TypeScript client (trusted `.env` loading, HTTPS-only `baseUrl`, `redirect: "error"`, HTTP 200 `{status: 0}` error handling, 429 backoff, signed URL redaction, and automated `node --test` suite in CI).
+- **Sync, indexing, schemas & resource hygiene**:
+  - Included `ai_summary` in sync revision checks, tracked stale OCR fingerprints under `--changed-only`, skipped redundant remote re-uploads when unchanged, retried transient `httpx`/5xx census errors, and enabled `psm reindex` to rebuild a lost `index.db` directly from on-disk `meta.json` files.
+  - Normalized scalar/null `ai_summary` values in `mail_item_document()` to always satisfy `PhysicalMailItem` JSON Schema.
+  - Closed `Store` and `PostScanMailClient` cleanly via Click `call_on_close` and MCP context managers, eliminating unclosed-resource warnings.
+
 ## [0.1.0] - 2026-12-08
 
 Initial public open-source release of `postscanmail` — CLI, local OCR archive, SQLite/FTS5 search index, and MCP server for PostScan Mail.

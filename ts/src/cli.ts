@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command, InvalidArgumentError } from "commander";
-import { loadDotenv, PostScanMailClient, PostScanMailError, type AutomationName, type MailItem, type SortOrder } from "./client.js";
+import { loadDotenv, PostScanMailClient, PostScanMailError, redactItemUrls, type AutomationName, type MailItem, type SortOrder } from "./client.js";
 
 loadDotenv();
 
@@ -43,24 +43,26 @@ program
     const json = program.opts().json;
     if (o.all) {
       const items: MailItem[] = [];
-      for await (const i of c.iterateItems(o.sort)) items.push(i);
+      for await (const i of c.iterateItems(o.sort)) items.push(redactItemUrls(i));
       json ? out(items) : console.table(items.map(summarise));
       return;
     }
     const res = await c.listItems({ page: o.page, sort_order: o.sort });
-    if (json) return out(res);
-    console.table(res.data.map(summarise));
-    console.error(`page ${res.current_page}, ${res.per_page}/page, ${res.total} total`);
+    const clean = { ...res, data: res.data.map(redactItemUrls) };
+    if (json) return out(clean);
+    console.table(clean.data.map(summarise));
+    console.error(`page ${clean.current_page}, ${clean.per_page}/page, ${clean.total} total`);
   });
 
 program
   .command("item <mail_id>")
-  .description("show one mail item (including its AI summary and PDF link)")
+  .description("show one mail item (including its AI summary; signed URL tokens redacted)")
   .action(async (mailId: string) => {
     for await (const i of client().iterateItems()) {
       if (i.mail_id === mailId) {
-        if (program.opts().json) return out(i);
-        const { ai_summary, ...rest } = i;
+        const clean = redactItemUrls(i);
+        if (program.opts().json) return out(clean);
+        const { ai_summary, ...rest } = clean;
         out(rest);
         if (ai_summary.length) console.log("\n" + ai_summary.join("\n"));
         return;

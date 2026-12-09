@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -7,25 +8,52 @@ import { fileURLToPath } from "node:url";
  * Spec: https://github.com/PostScanMail/api-docs
  */
 
+const DOTENV_DISALLOWED_KEYS = new Set(["PSM_BASE_URL"]);
+
 /**
- * Load a .env file into process.env without overriding existing values.
- * Tries the current directory, then the directory this package lives in.
+ * Load trusted .env files into process.env without overriding existing values
+ * or accepting PSM_BASE_URL overrides.
  */
 export function loadDotenv(): void {
-  const candidates = [path.resolve(".env"), path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".env")];
+  const candidates: string[] = [];
+  if (process.env.PSM_ENV_FILE) candidates.push(path.resolve(process.env.PSM_ENV_FILE));
+  candidates.push(
+    path.join(os.homedir(), ".config", "postscanmail", ".env"),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".env"),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", ".env"),
+  );
   for (const file of candidates) {
     if (!fs.existsSync(file)) continue;
     for (const raw of fs.readFileSync(file, "utf8").split(/\r?\n/)) {
       const line = raw.trim();
       if (!line || line.startsWith("#")) continue;
       const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-      if (!m) continue;
+      if (!m || DOTENV_DISALLOWED_KEYS.has(m[1])) continue;
       let v = m[2].trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
       if (process.env[m[1]] === undefined) process.env[m[1]] = v;
     }
-    return;
   }
+}
+
+export function redactUrl(raw: string | null | undefined): string | null | undefined {
+  if (!raw) return raw;
+  try {
+    const u = new URL(raw);
+    u.search = "";
+    u.hash = "";
+    return u.toString();
+  } catch {
+    return raw;
+  }
+}
+
+export function redactItemUrls<T extends { cover_image?: string | null; pdf_content?: string | null }>(item: T): T {
+  return {
+    ...item,
+    cover_image: redactUrl(item.cover_image),
+    pdf_content: redactUrl(item.pdf_content),
+  };
 }
 
 export const DEFAULT_BASE_URL = "https://api.postscanmail.com/api/account-docs/v2";
@@ -98,6 +126,8 @@ export interface ClientOptions {
   fetch?: typeof fetch;
 }
 
+const ADDRESS_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
 export class PostScanMailClient {
   private readonly apiKey: string;
   private readonly baseUrl: string;
@@ -108,21 +138,40 @@ export class PostScanMailClient {
     if (!apiKey) {
       throw new Error("Missing API key: set PSM_API_KEY (or POSTSCANMAIL_API_KEY) or pass { apiKey }.");
     }
+    const rawBase = (opts.baseUrl ?? process.env.PSM_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    let parsedBase: URL;
+    try {
+      parsedBase = new URL(rawBase);
+    } catch {
+      throw new Error("baseUrl must be a valid https URL without embedded credentials");
+    }
+    if (parsedBase.protocol !== "https:" || parsedBase.username || parsedBase.password) {
+      throw new Error("baseUrl must be a valid https URL without embedded credentials");
+    }
     this.apiKey = apiKey;
-    this.baseUrl = (opts.baseUrl ?? process.env.PSM_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+    this.baseUrl = rawBase;
     this.fetchImpl = opts.fetch ?? fetch;
   }
 
-  private async request<T>(method: string, path: string, init: { query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
-    const url = new URL(`${this.baseUrl}${path}`);
+  private async request<T>(method: string, reqPath: string, init: { query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
+    const url = new URL(`${this.baseUrl}${reqPath}`);
     for (const [k, v] of Object.entries(init.query ?? {})) {
       if (v !== undefined) url.searchParams.set(k, String(v));
     }
-    const res = await this.fetchImpl(url, {
-      method,
-      headers: { "x-api-key": this.apiKey, "Content-Type": "application/json", Accept: "application/json" },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    });
+    let res!: Response;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      res = await this.fetchImpl(url, {
+        method,
+        redirect: "error",
+        headers: { "x-api-key": this.apiKey, "Content-Type": "application/json", Accept: "application/json" },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+      if (res.status === 429 && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 2 ** attempt * 1000));
+        continue;
+      }
+      break;
+    }
     const text = await res.text();
     let parsed: unknown = text;
     try {
@@ -130,11 +179,11 @@ export class PostScanMailClient {
     } catch {
       /* non-JSON body; keep raw text */
     }
-    if (!res.ok) {
-      // Docs show `{code, message}`; the live API (observed 2026-11) returns
-      // `{status: 0, errors: [{code, msg, uuid}]}`. Handle both.
-      const p = parsed as { code?: number; message?: string; errors?: { code?: number; msg?: string; message?: string }[] } | null;
-      const first = p?.errors?.[0];
+    const obj = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+    if (!res.ok || obj?.status === 0) {
+      // Docs show `{code, message}`; the live API returns `{status: 0, errors: [{code, msg, uuid}]}`.
+      const p = obj as { code?: number; message?: string; errors?: { code?: number; msg?: string; message?: string }[] } | null;
+      const first = Array.isArray(p?.errors) ? p?.errors[0] : undefined;
       const code = first?.code ?? p?.code;
       const message = first?.msg ?? first?.message ?? p?.message ?? `HTTP ${res.status}`;
       throw new PostScanMailError(res.status, code, message, parsed);
@@ -142,11 +191,6 @@ export class PostScanMailClient {
     return parsed as T;
   }
 
-  /**
-   * Normalise a list response. The docs show a bare page `{data, current_page, ...}`;
-   * the live API (observed 2026-11) wraps a Laravel paginator as `{status, data: {data, ...}}`.
-   * The "no results" sentinel is a string inside `data`; drop it.
-   */
   private static normalisePage<T>(raw: unknown): Page<T> {
     let page = raw as Page<T | string> & { status?: number; data: unknown };
     if (page && !Array.isArray(page.data) && page.data && typeof page.data === "object" && "data" in page.data) {
@@ -190,6 +234,9 @@ export class PostScanMailClient {
   // ---- Item actions (address-scoped) -------------------------------------
 
   private action(addressId: string, action: string, body: unknown): Promise<ActionResult> {
+    if (!ADDRESS_ID_RE.test(addressId)) {
+      throw new Error("Invalid address_id");
+    }
     return this.request("POST", `/addresses/${encodeURIComponent(addressId)}/items/actions/${action}`, { body });
   }
 

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import ftplib
 import json
 import subprocess
 import sys
 from pathlib import Path
 
 import click
+import httpx
 from rich.console import Console
 from rich.table import Table
 
@@ -39,8 +41,17 @@ class Ctx:
     @property
     def store(self) -> Store:
         if self._store is None:
+            self.s.ensure_storage_ready()
             self._store = Store(self.s.db_path)
         return self._store
+
+    def close(self) -> None:
+        if self._store is not None:
+            self._store.close()
+            self._store = None
+        if self._client is not None:
+            self._client.close()
+            self._client = None
 
     def out(self, data) -> None:
         con.print_json(json.dumps(data, default=str))
@@ -59,7 +70,9 @@ def main(ctx: click.Context, json_out: bool) -> None:
     Storage destination is configured via MAIL_STORAGE_PATH (local/file, mnt, ftp/ftps, webdav/webdavs, s3)
     or PSM_DATA_DIR (default ~/Documents/postscanmail). API key from POSTSCANMAIL_API_KEY in .env.
     """
-    ctx.obj = Ctx(json_out)
+    obj = Ctx(json_out)
+    ctx.obj = obj
+    ctx.call_on_close(obj.close)
 
 
 def _table(title: str, cols: list[str], rows) -> None:
@@ -461,7 +474,7 @@ def cancel_rescan(ctx: Ctx, mail_id: str, address: str | None) -> None:
 def entry() -> None:
     try:
         main()
-    except (PostScanMailError, RuntimeError, ValueError, BlockingIOError) as e:
+    except (PostScanMailError, RuntimeError, ValueError, BlockingIOError, OSError, httpx.HTTPError, *ftplib.all_errors) as e:
         err.print(f"[red]{e}")
         sys.exit(1)
 

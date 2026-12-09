@@ -67,6 +67,15 @@ class SchemaTests(unittest.TestCase):
             # Unknown ocr_engine normalized to None
             self.assertIsNone(mail_doc["archive"]["ocr_engine"])
 
+            # Scalar or None ai_summary still normalizes to list[str] and validates
+            scalar_doc = schemas.mail_item_document({**dict(row), "ai_summary": json.dumps("Single summary")})
+            self.assertEqual(scalar_doc["ai_summary"], ["Single summary"])
+            Draft202012Validator(schemas.get_schema("physical-mail")).validate(scalar_doc)
+
+            none_doc = schemas.mail_item_document({**dict(row), "ai_summary": None})
+            self.assertEqual(none_doc["ai_summary"], [])
+            Draft202012Validator(schemas.get_schema("physical-mail")).validate(none_doc)
+
             # MailPassage validation
             passage = store.search_passages("summary")[0].__dict__
             Draft202012Validator(schemas.get_schema("mail-passage")).validate(passage)

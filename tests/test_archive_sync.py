@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import subprocess
@@ -6,7 +7,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import httpx
+
 from postscanmail import archive, sync
+from postscanmail.api import PostScanMailError
 from postscanmail.config import Settings
 from postscanmail.store import Store
 
@@ -248,7 +252,24 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(store.get("1")["pages"], 2)
 
         self.assertEqual(sync.reindex_all(store, self.s), 3)
+
+        # AI summary change triggers FTS refresh under --changed-only
+        self.api.items[0]["ai_summary"] = ["Urgent renewal deadline"]
+        sync.sync(self.client, store, self.s, workers=1, changed_only=True)
+        self.assertEqual([h.mail_id for h in store.search("renewal")], ["1"])
+
+        # --no-ocr rescan leaves stale text; subsequent --changed-only with OCR refreshes it
+        (d / "scan.pdf").write_bytes(b"%PDF-rescanned")
+        rep_ocr = sync.sync(self.client, store, self.s, workers=1, changed_only=True)
+        self.assertEqual(rep_ocr.ocr, 1)
+
+        # Recover completely from a lost index.db using meta.json + files on disk
         store.close()
+        self.s.db_path.unlink()
+        rebuilt = Store(self.s.db_path)
+        self.assertEqual(sync.reindex_all(rebuilt, self.s), 3)
+        self.assertEqual(rebuilt.stats()["with_text"], 3)
+        rebuilt.close()
 
     def test_limit_only_processes_newest_but_indexes_all_metadata(self):
         store = Store(self.s.db_path)
@@ -301,6 +322,30 @@ class SyncTests(unittest.TestCase):
             self.assertRaises(RuntimeError),
         ):
             sync._census(flaky)
+
+        # 401 PostScanMailError fails immediately without retry; 503 retries
+        with (
+            mock.patch.object(flaky, "iter_items", side_effect=PostScanMailError(401, 429, "bad key", {})),
+            mock.patch("time.sleep") as no_sleep,
+            self.assertRaises(PostScanMailError),
+        ):
+            sync._census(flaky)
+        no_sleep.assert_not_called()
+
+        with (
+            mock.patch.object(flaky, "iter_items", side_effect=[httpx.ConnectError("temp"), iter([item("1")])]),
+            mock.patch("time.sleep") as retry_sleep,
+        ):
+            self.assertEqual(len(sync._census(flaky)), 1)
+        retry_sleep.assert_called_once_with(1)
+
+        # Lock contention raises a clear RuntimeError
+        with (
+            mock.patch("fcntl.flock", side_effect=BlockingIOError(35, "locked")),
+            self.assertRaises(RuntimeError) as lock_err,
+        ):
+            sync._acquire_lock(self.s)
+        self.assertIn("already running", str(lock_err.exception))
 
         target = self.data / "atomic.txt"
         with (

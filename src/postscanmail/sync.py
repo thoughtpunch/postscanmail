@@ -16,8 +16,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import httpx
+
 from . import archive
-from .api import PostScanMailClient
+from .api import PostScanMailClient, PostScanMailError
 from .config import Settings
 from .storage import StorageBackend
 from .store import Store
@@ -38,8 +40,13 @@ class SyncReport:
 
 def _revision(rec):
     # Provider signatures rotate; their query parameters carry no revision information.
-    return (rec.get("pdf_metadata"), rec.get("sender_name"), rec.get("address_id"),
-            tuple(urlsplit(rec.get(k) or "").path for k in ("cover_image", "pdf_content")))
+    return (
+        rec.get("pdf_metadata"),
+        rec.get("sender_name"),
+        rec.get("address_id"),
+        rec.get("ai_summary"),
+        tuple(urlsplit(rec.get(k) or "").path for k in ("cover_image", "pdf_content")),
+    )
 
 
 def _census(client):
@@ -53,7 +60,9 @@ def _census(client):
                 if received and not re.fullmatch(r"\d{4}-\d{2}-\d{2}.*", str(received)):
                     raise ValueError("Invalid provider date")
             return records
-        except RuntimeError:
+        except (RuntimeError, httpx.HTTPError, PostScanMailError) as exc:
+            if isinstance(exc, PostScanMailError) and exc.http_status < 500:
+                raise
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
@@ -132,8 +141,10 @@ def process_item(
     if ocr and pdf.is_file() and text_file.is_file():
         if not fingerprint.is_file() or fingerprint.read_text().strip() != digest:
             _write_text(fingerprint, digest)
-    if backend.spec.is_remote:
+    remote_marker = dest / ".remote-synced"
+    if backend.spec.is_remote and (out["downloaded"] or out["ocr"] or force or not remote_marker.is_file()):
         out["uploaded"] = len(backend.sync_item_dir(dest, rel_dir))
+        _write_text(remote_marker, digest or "synced")
     store.set_files(mail_id, **fields)
     store.reindex_fts(mail_id)
     return out
@@ -157,8 +168,6 @@ def _sync_locked(
     report = SyncReport()
     say = progress or (lambda m: None)
     backend = s.storage_backend()
-    if s.storage_engine == "mnt":
-        backend.check()
     s.mail_dir.mkdir(parents=True, exist_ok=True)
 
     records = _census(client)
@@ -188,10 +197,18 @@ def _sync_locked(
         if changed or due:
             refresh.add(key)
         dest = archive.item_dir(s.mail_dir, rec)
+        pdf_file = dest / "scan.pdf"
+        fp_file = dest / ".ocr-sha256"
+        stale_ocr = False
+        if ocr and pdf_file.is_file():
+            with pdf_file.open("rb") as fh:
+                cur_digest = hashlib.file_digest(fh, "sha256").hexdigest()
+            stale_ocr = not fp_file.is_file() or fp_file.read_text().strip() != cur_digest
         missing_media = (
-            (bool(rec.get("pdf_content")) and not (dest / "scan.pdf").is_file())
+            (bool(rec.get("pdf_content")) and not pdf_file.is_file())
             or (bool(rec.get("cover_image")) and not (dest / "cover.jpg").is_file())
             or (bool(rec.get("pdf_content")) and (not row or not row["text_chars"] or not (dest / "text.txt").is_file()))
+            or stale_ocr
         )
         if changed or due or done is None or missing_media:
             candidates.append(rec)
@@ -246,29 +263,70 @@ def _sync_locked(
     return report
 
 
-def sync(client, store, s, **options):
+def _acquire_lock(s: Settings):
+    s.ensure_storage_ready()
     s.data_dir.mkdir(parents=True, exist_ok=True)
     lock = s.data_dir / ".sync.lock"
-    with lock.open("a") as handle:
+    handle = lock.open("a")
+    try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        raise RuntimeError("Another sync or storage push is already running") from None
+    return handle
+
+
+def sync(client, store, s, **options):
+    with _acquire_lock(s):
         return _sync_locked(client, store, s, **options)
+
+
+def _contained_dir(root: Path, rel_dir: str) -> Path:
+    base = root.resolve()
+    target = (base / rel_dir).resolve()
+    if not target.is_relative_to(base) or target == base:
+        raise ValueError(f"Refusing to access path outside archive root: {rel_dir}")
+    return target
 
 
 def push_to_storage(store: Store, s: Settings, storage: StorageBackend | None = None) -> dict[str, int]:
     """Push all locally archived item folders to the configured storage destination."""
-    backend = storage or s.storage_backend()
-    items = 0
-    files = 0
-    for row in store.db.execute("SELECT dir FROM items WHERE dir IS NOT NULL").fetchall():
-        rel_dir = row["dir"]
-        local_dir = s.data_dir / rel_dir
-        if local_dir.is_dir():
-            files += len(backend.sync_item_dir(local_dir, rel_dir))
-            items += 1
-    return {"items": items, "files_uploaded": files}
+    with _acquire_lock(s):
+        backend = storage or s.storage_backend()
+        items = 0
+        files = 0
+        for row in store.db.execute("SELECT dir FROM items WHERE dir IS NOT NULL").fetchall():
+            rel_dir = row["dir"]
+            local_dir = _contained_dir(s.data_dir, rel_dir)
+            if local_dir.is_dir():
+                files += len(backend.sync_item_dir(local_dir, rel_dir))
+                items += 1
+        return {"items": items, "files_uploaded": files}
 
 
 def reindex_all(store: Store, s: Settings) -> int:
+    """Rebuild FTS5 index from disk, restoring missing SQLite rows from meta.json files if needed."""
+    if s.mail_dir.is_dir():
+        for meta_path in sorted(s.mail_dir.rglob("meta.json")):
+            dest = meta_path.parent
+            rec = load_meta(meta_path)
+            mail_id = str(rec["mail_id"])
+            if store.get(mail_id) is None:
+                store.upsert_item(rec)
+                pdf = dest / "scan.pdf"
+                cover = dest / "cover.jpg"
+                text_file = dest / "text.txt"
+                fields: dict[str, Any] = {
+                    "dir": str(dest.relative_to(s.data_dir)),
+                    "cover_path": str(cover) if cover.is_file() else None,
+                    "pdf_path": str(pdf) if pdf.is_file() else None,
+                }
+                if text_file.is_file():
+                    fields["text_path"] = str(text_file)
+                    fields["text_chars"] = len(text_file.read_text(errors="replace").strip())
+                if pdf.is_file():
+                    fields["pages"] = archive.pdf_pages(pdf)
+                store.set_files(mail_id, **fields)
     n = 0
     for row in store.db.execute("SELECT mail_id FROM items").fetchall():
         store.reindex_fts(row["mail_id"])

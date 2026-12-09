@@ -1,4 +1,5 @@
 import ftplib
+import ssl
 import sys
 import tempfile
 import types
@@ -27,7 +28,6 @@ class StorageDetectionAndRedactionTests(unittest.TestCase):
         self.assertEqual(storage.detect_engine("webdavs://cloud.example/dav"), "webdav")
         self.assertEqual(storage.detect_engine("s3://bucket/prefix"), "s3")
 
-        # Explicit overrides and aliases
         self.assertEqual(storage.detect_engine("/mnt/mail", "mnt"), "mnt")
         self.assertEqual(storage.detect_engine("/mnt/mail", "mount"), "mnt")
         self.assertEqual(storage.detect_engine("/tmp/mail", "files"), "local")
@@ -46,18 +46,19 @@ class StorageDetectionAndRedactionTests(unittest.TestCase):
 
 
 class LocalAndMountBackendTests(unittest.TestCase):
-    def test_local_backend_check_and_sync(self):
+    def test_local_backend_check_is_read_only_and_does_not_mkdir(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "archive"
+            root = Path(tmp) / "new-archive"
             spec = storage.StorageSpec(engine="local", raw_path=str(root), local_cache_dir=root)
             backend = storage.build_storage(spec)
             res = backend.check()
             self.assertTrue(res["verified"])
+            self.assertFalse(root.exists())
             self.assertTrue(res["supports_symlinks"])
             self.assertEqual(backend.sync_item_dir(root, "mail/2026"), [])
             self.assertEqual(backend.info()["engine"], "local")
 
-    def test_mount_backend_verifies_mounted_volume_and_rejects_unmounted(self):
+    def test_mount_backend_verifies_mounted_volume_read_only_and_rejects_unmounted(self):
         with tempfile.TemporaryDirectory() as tmp:
             vol = Path(tmp) / "Volumes" / "NAS"
             target = vol / "postscanmail"
@@ -65,40 +66,40 @@ class LocalAndMountBackendTests(unittest.TestCase):
             spec = storage.StorageSpec(engine="mnt", raw_path=f"mnt://{target}", local_cache_dir=target)
             backend = storage.build_storage(spec)
 
-            # Unmounted (only root '/' is a mount) -> raises RuntimeError
             with (
                 mock.patch.object(Path, "is_mount", lambda p: str(p) == "/"),
                 self.assertRaises(RuntimeError),
             ):
                 backend.check()
+            self.assertFalse(target.exists())
 
-            # When nothing reports is_mount() -> _find_mount_root returns None -> raises RuntimeError
             with (
                 mock.patch.object(Path, "is_mount", lambda p: False),
                 self.assertRaises(RuntimeError),
             ):
                 backend.check()
 
-            # Mounted on non-root volume -> succeeds
             resolved_vol = vol.resolve()
             with mock.patch.object(Path, "is_mount", lambda p: p == resolved_vol):
                 res = backend.check()
             self.assertTrue(res["verified"])
+            self.assertFalse(target.exists())
             self.assertEqual(res["mount_point"], str(resolved_vol))
             self.assertFalse(res["supports_symlinks"])
 
 
 class FtpWebDavS3BackendTests(unittest.TestCase):
-    def test_ftp_and_ftps_backend_check_and_upload(self):
+    def test_ftp_and_ftps_verify_tls_unquote_skip_symlinks_and_close_safely(self):
         with self.assertRaises(ValueError):
             storage.FtpStorageBackend(storage.StorageSpec("ftp", "ftp:///no-host", Path("/tmp")))
 
         class FakeFTP:
-            def __init__(self):
-                self.dirs = []
-                self.uploads = []
+            def __init__(self, fail_quit: bool = False):
+                self.dirs: list[str] = []
+                self.uploads: list[tuple[str, bytes]] = []
                 self.prot_called = False
-                self.quit_called = False
+                self.closed = False
+                self.fail_quit = fail_quit
 
             def connect(self, host, port, timeout=30):
                 self.addr = (host, port)
@@ -121,7 +122,11 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                 self.uploads.append((cmd, fh.read()))
 
             def quit(self):
-                self.quit_called = True
+                if self.fail_quit:
+                    raise OSError("broken pipe")
+
+            def close(self):
+                self.closed = True
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -129,33 +134,57 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
             item_dir.mkdir(parents=True)
             (item_dir / "scan.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
             (item_dir / ".ocr-sha256").write_text("hidden")
+            secret = root / "secret.txt"
+            secret.write_text("do-not-upload")
+            (item_dir / "leak.txt").symlink_to(secret)
 
-            fake_tls = FakeFTP()
+            fake_tls = FakeFTP(fail_quit=True)
             spec = storage.StorageSpec(
                 engine="ftp",
-                raw_path="ftps://alice:pw@nas.local:2121/archive",
+                raw_path="ftps://alice:pw@nas.local:2121/My%20Archive",
                 local_cache_dir=root,
             )
-            backend = storage.build_storage(spec)
-            with mock.patch("ftplib.FTP_TLS", return_value=fake_tls):
+            backend = storage.FtpStorageBackend(spec)
+            self.assertEqual(backend.base_dir, "/My Archive")
+
+            captured_ctx = {}
+
+            def make_tls(*, context):
+                captured_ctx["ctx"] = context
+                return fake_tls
+
+            with mock.patch("ftplib.FTP_TLS", side_effect=make_tls):
                 chk = backend.check()
                 self.assertTrue(chk["verified"])
                 self.assertTrue(chk["tls"])
                 self.assertTrue(fake_tls.prot_called)
-                uploaded = backend.sync_item_dir(item_dir, "mail/2026/1")
-            self.assertEqual(uploaded, ["mail/2026/1/scan.pdf"])
-            self.assertEqual(fake_tls.uploads[0][0], "STOR scan.pdf")
+                self.assertTrue(fake_tls.closed)
+                ctx = captured_ctx["ctx"]
+                self.assertIsInstance(ctx, ssl.SSLContext)
+                self.assertTrue(ctx.check_hostname)
+                self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
 
-            # Plain ftp:// branch
+                # First upload creates dirs; second hits error_perm on existing dir
+                uploaded = backend.sync_item_dir(item_dir, "mail/2026/1")
+                backend.sync_item_dir(item_dir, "mail/2026/1")
+            # Symlink leak.txt and hidden .ocr-sha256 must NOT be uploaded
+            self.assertEqual(uploaded, ["mail/2026/1/scan.pdf"])
+
             plain_ftp = FakeFTP()
             plain_spec = storage.StorageSpec("ftp", "ftp://nas.local/mail", root)
             plain_backend = storage.build_storage(plain_spec)
             with mock.patch("ftplib.FTP", return_value=plain_ftp):
                 self.assertFalse(plain_backend.check()["tls"])
 
-    def test_webdav_backend_check_upload_and_errors(self):
+    def test_webdav_preserves_https_encodes_segments_rejects_redirects_and_skips_symlinks(self):
         with self.assertRaises(ValueError):
             storage.WebDavStorageBackend(storage.StorageSpec("webdav", "webdavs:///no-host", Path("/tmp")))
+
+        # Explicit MAIL_STORAGE_ENGINE=webdav with https:// must stay https://
+        https_backend = storage.WebDavStorageBackend(
+            storage.StorageSpec("webdav", "https://cloud.example/dav/mail", Path("/tmp"))
+        )
+        self.assertTrue(https_backend.base_url.startswith("https://"))
 
         seen: list[tuple[str, str]] = []
 
@@ -171,10 +200,13 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            item_dir = root / "mail" / "1"
+            item_dir = root / "mail" / "1 ACME #42"
             item_dir.mkdir(parents=True)
             (item_dir / "meta.json").write_text("{}")
             (item_dir / ".hidden").write_text("skip")
+            outside = root / "outside.txt"
+            outside.write_text("no")
+            (item_dir / "link.txt").symlink_to(outside)
 
             spec = storage.StorageSpec(
                 engine="webdav",
@@ -182,20 +214,18 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                 local_cache_dir=root,
             )
             backend = storage.WebDavStorageBackend(spec)
-            # Exercise real _client() creation once
             with backend._client() as real_c:
                 self.assertIsNotNone(real_c.auth)
 
             with mock.patch.object(backend, "_client", lambda: httpx.Client(transport=httpx.MockTransport(ok_handler))):
                 chk = backend.check()
                 self.assertTrue(chk["verified"])
-                uploaded = backend.sync_item_dir(item_dir, "mail/1")
-            self.assertEqual(uploaded, ["mail/1/meta.json"])
-            self.assertIn(("OPTIONS", "https://cloud.example:8443/dav/mail"), seen)
-            self.assertIn(("PUT", "https://cloud.example:8443/dav/mail/mail/1/meta.json"), seen)
+                uploaded = backend.sync_item_dir(item_dir, "mail/1 ACME #42")
+            self.assertEqual(uploaded, ["mail/1 ACME #42/meta.json"])
+            self.assertIn(("PUT", "https://cloud.example:8443/dav/mail/mail/1%20ACME%20%2342/meta.json"), seen)
 
-            # Error branches: OPTIONS >= 400, MKCOL error, PUT error
-            for method_fail, code in (("OPTIONS", 401), ("MKCOL", 500), ("PUT", 507)):
+            # Error & redirect branches: OPTIONS 307/401, MKCOL 500, PUT 307/507
+            for method_fail, code in (("OPTIONS", 307), ("OPTIONS", 401), ("MKCOL", 500), ("PUT", 307), ("PUT", 507)):
                 def err_handler(req: httpx.Request, m=method_fail, c=code) -> httpx.Response:
                     return httpx.Response(c if req.method == m else 201)
 
@@ -208,7 +238,7 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                     else:
                         backend.sync_item_dir(item_dir, "mail/1")
 
-    def test_s3_backend_check_upload_and_missing_boto3(self):
+    def test_s3_backend_passes_credentials_caches_session_client_and_skips_symlinks(self):
         with self.assertRaises(ValueError):
             storage.S3StorageBackend(storage.StorageSpec("s3", "s3:///no-bucket", Path("/tmp")))
 
@@ -218,26 +248,30 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
             item_dir.mkdir(parents=True)
             (item_dir / "scan.pdf").write_bytes(b"%PDF-1.4\n%%EOF")
             (item_dir / ".hidden").write_text("skip")
+            outside = root / "outside.txt"
+            outside.write_text("no")
+            (item_dir / "link.txt").symlink_to(outside)
 
             spec = storage.StorageSpec(
                 engine="s3",
                 raw_path="s3://my-mail-bucket/archive",
                 local_cache_dir=root,
                 endpoint_url="https://r2.example",
+                username="AKIAEXAMPLE",
+                password="secret-key",
                 region="auto",
             )
             backend = storage.S3StorageBackend(spec)
             self.assertEqual(backend.info()["endpoint_url"], "https://r2.example")
 
-            # Missing boto3 -> clean RuntimeError
             with (
                 mock.patch.dict(sys.modules, {"boto3": None}),
                 self.assertRaises(RuntimeError),
             ):
                 backend.check()
 
-            # Mocked boto3 module
             uploads = []
+            session_calls = []
 
             class FakeS3:
                 def head_bucket(self, Bucket):
@@ -247,22 +281,34 @@ class FtpWebDavS3BackendTests(unittest.TestCase):
                     uploads.append((bucket, key, Path(filename).name))
 
             fake_s3 = FakeS3()
-            fake_boto3 = types.SimpleNamespace(client=lambda svc, **kw: fake_s3)
+
+            class FakeSession:
+                def __init__(self, **kw):
+                    session_calls.append(kw)
+
+                def client(self, svc, **kw):
+                    self.client_kw = kw
+                    return fake_s3
+
+            fake_boto3 = types.SimpleNamespace(session=types.SimpleNamespace(Session=FakeSession))
             with mock.patch.dict(sys.modules, {"boto3": fake_boto3}):
                 chk = backend.check()
                 self.assertTrue(chk["verified"])
                 self.assertEqual(chk["bucket"], "my-mail-bucket")
                 keys = backend.sync_item_dir(item_dir, "mail/1")
+            self.assertEqual(len(session_calls), 1)
+            self.assertEqual(session_calls[0]["aws_access_key_id"], "AKIAEXAMPLE")
+            self.assertEqual(session_calls[0]["aws_secret_access_key"], "secret-key")
+            self.assertEqual(session_calls[0]["region_name"], "auto")
             self.assertEqual(keys, ["archive/mail/1/scan.pdf"])
             self.assertEqual(uploads, [("my-mail-bucket", "archive/mail/1/scan.pdf", "scan.pdf")])
 
-            # Prefix-less bucket key
             spec_no_prefix = storage.StorageSpec("s3", "s3://my-mail-bucket", root)
             self.assertEqual(storage.S3StorageBackend(spec_no_prefix)._key("mail/1", "a.pdf"), "mail/1/a.pdf")
 
 
 class SyncStorageIntegrationTests(unittest.TestCase):
-    def test_sync_mirrors_to_remote_storage_and_verifies_mount(self):
+    def test_sync_remote_skips_redundant_reupload_checks_mount_before_mkdir_and_blocks_traversal(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = Path(tmp) / "cache"
             s_remote = Settings(
@@ -302,26 +348,34 @@ class SyncStorageIntegrationTests(unittest.TestCase):
                 self.addCleanup(store.close)
                 rep = sync.sync(client, store, s_remote, workers=1)
                 self.assertEqual(rep.uploaded, 1)
-                self.assertEqual(len(uploaded_dirs), 1)
+
+                # Unchanged second sync must NOT re-upload
+                rep2 = sync.sync(client, store, s_remote, workers=1)
+                self.assertEqual(rep2.uploaded, 0)
 
                 pushed = sync.push_to_storage(store, s_remote, storage=fake_backend)
                 self.assertEqual(pushed, {"items": 1, "files_uploaded": 1})
 
-            # Mount engine calls backend.check() before syncing
+                # Path traversal in DB dir column must be rejected by push_to_storage
+                store.set_files("1", dir="../outside")
+                with self.assertRaises(ValueError):
+                    sync.push_to_storage(store, s_remote, storage=fake_backend)
+
+            # Mount check runs BEFORE creating data_dir or .sync.lock
+            unmounted_target = Path(tmp) / "Volumes" / "Detached" / "archive"
             s_mnt = Settings(
                 api_key="k1",
                 base_url="https://api.postscanmail.com/api/account-docs/v2",
-                data_dir=Path(tmp) / "mnt-archive",
+                data_dir=unmounted_target,
                 storage_engine="mnt",
-                storage_path=f"mnt://{Path(tmp) / 'mnt-archive'}",
+                storage_path=f"mnt://{unmounted_target}",
             )
             with (
                 mock.patch.object(storage.MountStorageBackend, "check", side_effect=RuntimeError("not mounted")),
                 self.assertRaises(RuntimeError),
             ):
-                st2 = Store(s_mnt.db_path)
-                self.addCleanup(st2.close)
-                sync.sync(client, st2, s_mnt, workers=1)
+                sync.sync(client, None, s_mnt, workers=1)
+            self.assertFalse(unmounted_target.exists())
 
 
 if __name__ == "__main__":
