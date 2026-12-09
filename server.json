@@ -2,17 +2,17 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.thoughtpunch/postscanmail-mcp",
   "title": "Unofficial MCP Server for PostScan Mail",
-  "description": "Unofficial CLI, local OCR archive, and MCP server to search, read, view, audit, extract, and manage PostScan Mail.",
+  "description": "Unofficial CLI, local OCR archive, and MCP server to search, audit, and manage PostScan Mail.",
   "repository": {
     "url": "https://github.com/thoughtpunch/postscanmail-mcp",
     "source": "github"
   },
-  "version": "0.3.0",
+  "version": "0.3.1",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "postscanmail-mcp",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -40,7 +40,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/thoughtpunch/postscanmail-mcp:0.3.0",
+      "identifier": "ghcr.io/thoughtpunch/postscanmail-mcp:0.3.1",
       "transport": {
         "type": "stdio"
       },

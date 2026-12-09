@@ -374,3 +374,5 @@ cd ts && pnpm install && pnpm run typecheck && pnpm run build
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+<!-- mcp-name: io.github.thoughtpunch/postscanmail-mcp -->

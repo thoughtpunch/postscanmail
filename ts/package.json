@@ -1,6 +1,6 @@
 {
   "name": "@thoughtpunch/postscanmail-mcp",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Unofficial CLI, MCP server, and typed client for the PostScan Mail Virtual Mailbox API",
   "type": "module",
