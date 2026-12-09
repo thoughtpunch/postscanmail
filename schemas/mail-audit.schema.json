@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-audit.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/mail-audit.schema.json",
   "title": "MailAuditReport",
   "description": "Scan-quality, OCR coverage, resolution, and physical-holding audit report.",
   "type": "object",

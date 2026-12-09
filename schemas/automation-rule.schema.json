@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/automation-rule.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/automation-rule.schema.json",
   "title": "AutomationRule",
   "description": "Per-user PostScan Mail account automation flags.",
   "type": "object",

@@ -52,7 +52,7 @@ an individual is representing the community in public spaces.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported privately to the project maintainers via GitHub's private reporting
-channel at https://github.com/thoughtpunch/postscanmail/security/advisories/new.
+channel at https://github.com/thoughtpunch/postscanmail-mcp/security/advisories/new.
 All complaints will be reviewed and investigated promptly and fairly.
 
 ## Attribution

@@ -4,7 +4,7 @@
   "title": "Unofficial MCP Server for PostScan Mail",
   "description": "Unofficial CLI, local OCR archive, and MCP server to search, read, view, audit, extract, and manage PostScan Mail.",
   "repository": {
-    "url": "https://github.com/thoughtpunch/postscanmail",
+    "url": "https://github.com/thoughtpunch/postscanmail-mcp",
     "source": "github"
   },
   "version": "0.3.0",

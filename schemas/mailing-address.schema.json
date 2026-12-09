@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mailing-address.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/mailing-address.schema.json",
   "title": "MailingAddress",
   "description": "Virtual mailbox mailing address associated with received physical mail items.",
   "type": "object",

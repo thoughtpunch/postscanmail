@@ -30,7 +30,7 @@ server = MCPServer(
     "postscanmail",
     title="Unofficial MCP Server for PostScan Mail",
     version=__version__,
-    website_url="https://github.com/thoughtpunch/postscanmail",
+    website_url="https://github.com/thoughtpunch/postscanmail-mcp",
     description="Unofficial MCP server to search, read, view, audit, sync, extract, and manage a PostScan Mail virtual mailbox archive.",
     instructions=(
         "Unofficial tools over the user's PostScan Mail virtual mailbox (physical mail, scanned to PDF and OCR'd into a local archive). "

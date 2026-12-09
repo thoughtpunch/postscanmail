@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Qualified PyPI Packaging (`postscanmail-mcp`), Official MCP Registry Manifest & Release Automation**:
-  - Renamed Python distribution to `postscanmail-mcp` (keeping CLI `psm`, console script `postscanmail-mcp`, and import module `postscanmail` unchanged) with single-source `__version__` via `importlib.metadata`, updated MCP server title (`Unofficial MCP Server for PostScan Mail`), updated `UNOFFICIAL` hero banner (`assets/header.png`), and private qualified TypeScript package `@thoughtpunch/postscanmail-mcp` (bundling `ts/LICENSE`).
+  - Renamed GitHub repository to [`thoughtpunch/postscanmail-mcp`](https://github.com/thoughtpunch/postscanmail-mcp) and Python distribution to `postscanmail-mcp` (keeping CLI `psm`, console script `postscanmail-mcp`, and import module `postscanmail` unchanged) with single-source `__version__` via `importlib.metadata`, updated MCP server title (`Unofficial MCP Server for PostScan Mail`), updated `UNOFFICIAL` hero banner (`assets/header.png`), updated canonical schema `$id` URIs (with offline legacy `$id` compatibility), and private qualified TypeScript package `@thoughtpunch/postscanmail-mcp` (bundling `ts/LICENSE`).
   - Added `.github/workflows/publish.yml` for tag-triggered release publishing to **PyPI** (OIDC Trusted Publishing, zero API tokens, post-publish `uvx` + MCP stdio smoke test) and **GHCR** (`ghcr.io/thoughtpunch/postscanmail-mcp` multi-arch `linux/amd64,linux/arm64` with SPDX SBOM, SLSA provenance, and GitHub build-provenance attestation), plus optional Homebrew tap PR automation.
   - Added `server.json` manifest (`io.github.thoughtpunch/postscanmail-mcp`) for the Official MCP Registry covering both PyPI (`uvx`) and OCI (`ghcr.io`) transports.
 - **Optional Slim Multi-Arch Docker Distribution (`Dockerfile`, `compose.yaml`, `docs/DOCKER.md`)**:
@@ -101,7 +101,7 @@ Initial public open-source release of `postscanmail` — CLI, local OCR archive,
   - Comprehensive offline test suite (including end-to-end stdio MCP protocol verification) with 100% statement coverage across all Python modules.
   - TypeScript companion package (`ts/`) targeting the same PostScan Mail REST API.
 
-[Unreleased]: https://github.com/thoughtpunch/postscanmail/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.3.0
-[0.2.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.2.0
-[0.1.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.1.0
+[Unreleased]: https://github.com/thoughtpunch/postscanmail-mcp/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.3.0
+[0.2.0]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.2.0
+[0.1.0]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.1.0

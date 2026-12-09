@@ -13,8 +13,8 @@ from referencing import Registry, Resource
 from .storage import SUPPORTED_ENGINES
 
 SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
-SCHEMA_BASE_ID = "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas"
-ALT_SCHEMA_BASE_ID = "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas"
+SCHEMA_BASE_ID = "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas"
+ALT_SCHEMA_BASE_ID = "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas"
 
 DMM_PROCESSING_CATEGORIES = ("letter", "flat", "machinable_parcel", "nonstandard_parcel")
 DMM_SERVICE_CLASSES = (

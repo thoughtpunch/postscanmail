@@ -7,7 +7,7 @@
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+" /></a>
   <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-27%20Tools%20%7C%205%20Prompts%20%7C%207%20Resources-14B8A6" alt="MCP Ready" /></a>
   <a href="docs/SLASH_COMMANDS.md"><img src="https://img.shields.io/badge/Clients-Claude%20%7C%20Codex%20%7C%20Antigravity-F59E0B" alt="Claude, Codex, and Antigravity" /></a>
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail/ci.yml?label=CI" alt="CI" /></a>
+  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail-mcp/ci.yml?label=CI" alt="CI" /></a>
 </p>
 
 # postscanmail-mcp *(Unofficial)*
@@ -105,8 +105,8 @@ docker run --rm --read-only --init \
 ### From Source (`uv`)
 
 ```sh
-git clone https://github.com/thoughtpunch/postscanmail.git
-cd postscanmail
+git clone https://github.com/thoughtpunch/postscanmail-mcp.git
+cd postscanmail-mcp
 
 cp .env.example .env            # set POSTSCANMAIL_API_KEY=...
 uv sync                         # installs Python 3.12+ venv (click, httpx, mcp, rich)

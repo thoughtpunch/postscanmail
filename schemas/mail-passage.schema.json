@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-passage.schema.json",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas/mail-passage.schema.json",
   "title": "MailPassage",
   "description": "Page-level FTS5 retrieval hit (RAG passage) from a scanned physical mail item.",
   "type": "object",

@@ -42,9 +42,9 @@ FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0
 
 LABEL org.opencontainers.image.title="postscanmail-mcp" \
       org.opencontainers.image.description="Unofficial CLI, local OCR archive, and MCP server for PostScan Mail" \
-      org.opencontainers.image.url="https://github.com/thoughtpunch/postscanmail" \
-      org.opencontainers.image.source="https://github.com/thoughtpunch/postscanmail" \
-      org.opencontainers.image.documentation="https://github.com/thoughtpunch/postscanmail/blob/main/docs/DOCKER.md" \
+      org.opencontainers.image.url="https://github.com/thoughtpunch/postscanmail-mcp" \
+      org.opencontainers.image.source="https://github.com/thoughtpunch/postscanmail-mcp" \
+      org.opencontainers.image.documentation="https://github.com/thoughtpunch/postscanmail-mcp/blob/main/docs/DOCKER.md" \
       org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later AND Apache-2.0"
 
 RUN apt-get update \

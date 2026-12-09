@@ -56,12 +56,12 @@ s3 = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/thoughtpunch/postscanmail"
-Repository = "https://github.com/thoughtpunch/postscanmail"
-Issues = "https://github.com/thoughtpunch/postscanmail/issues"
-Changelog = "https://github.com/thoughtpunch/postscanmail/blob/main/CHANGELOG.md"
-Roadmap = "https://github.com/thoughtpunch/postscanmail/blob/main/ROADMAP.md"
-Documentation = "https://github.com/thoughtpunch/postscanmail/tree/main/docs"
+Homepage = "https://github.com/thoughtpunch/postscanmail-mcp"
+Repository = "https://github.com/thoughtpunch/postscanmail-mcp"
+Issues = "https://github.com/thoughtpunch/postscanmail-mcp/issues"
+Changelog = "https://github.com/thoughtpunch/postscanmail-mcp/blob/main/CHANGELOG.md"
+Roadmap = "https://github.com/thoughtpunch/postscanmail-mcp/blob/main/ROADMAP.md"
+Documentation = "https://github.com/thoughtpunch/postscanmail-mcp/tree/main/docs"
 
 [project.scripts]
 psm = "postscanmail.cli:entry"
