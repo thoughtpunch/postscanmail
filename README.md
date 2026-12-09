@@ -12,7 +12,17 @@
 
 # postscanmail
 
-> **Unofficial project** — not affiliated with, endorsed by, or sponsored by PostScan Mail.
+> [!IMPORTANT]
+> **Unofficial & Unaffiliated — Trademark Notice**
+>
+> This is an **independent, unofficial open-source project**. It is **in no way affiliated with, endorsed by, sponsored by, authorized by, or officially connected to PostScan Mail**.
+>
+> **We make no claim to and expressly disclaim any rights to the "PostScan Mail" trademark, brand, or service marks.** All trademarks, logos, and brand names are the property of their respective owners and are used here strictly for descriptive interoperability to identify the compatible third-party API.
+>
+> For official documentation and instructions on building your own integration directly, please read PostScan Mail's official repositories:
+> - **API Documentation:** [https://github.com/PostScanMail/api-docs](https://github.com/PostScanMail/api-docs)
+> - **Code Examples:** [https://github.com/PostScanMail/api-examples](https://github.com/PostScanMail/api-examples)
+> - **Postman Collection:** [https://github.com/PostScanMail/postman-collection](https://github.com/PostScanMail/postman-collection)
 
 Download, OCR, organize, full-text index, and search your [PostScan Mail](https://www.postscanmail.com) virtual mailbox from the terminal (`psm`) or from AI agents (**Claude Code**, **Claude Desktop**, **OpenAI Codex**, **Google Antigravity / AGY**, Cursor, and any MCP client) over the [Model Context Protocol](https://modelcontextprotocol.io).
 
@@ -241,6 +251,7 @@ uv run coverage report -m
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [ROADMAP.md](ROADMAP.md) | Planned milestones (`v0.1` pinned, `v0.2`, `v0.3`) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, testing, and PR workflow |
+| [CONTRIBUTORS.md](CONTRIBUTORS.md) | Project maintainers and contributors |
 | [SECURITY.md](SECURITY.md) | Secret handling, signed URL protections, destructive guardrails, and reporting |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community standards |
 
