@@ -80,6 +80,33 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(s.base_url, "https://custom.example/api")
                 self.assertEqual(s.data_dir, data)
 
+            # MAIL_STORAGE_PATH for local/mnt sets data_dir directly
+            mnt_path = Path(tmp) / "Volumes" / "NAS" / "mail"
+            with (
+                mock.patch.dict(os.environ, {"MAIL_STORAGE_PATH": f"mnt://{mnt_path}"}, clear=True),
+                mock.patch.object(config, "load_dotenv"),
+            ):
+                s_mnt = config.settings()
+                self.assertEqual(s_mnt.storage_engine, "mnt")
+                self.assertEqual(s_mnt.data_dir, mnt_path)
+
+            # MAIL_STORAGE_PATH for remote engine uses PSM_DATA_DIR or default cache dir
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "MAIL_STORAGE_PATH": "ftps://user:pw@nas.local/mail",
+                        "PSM_DATA_DIR": str(data),
+                    },
+                    clear=True,
+                ),
+                mock.patch.object(config, "load_dotenv"),
+            ):
+                s_ftp = config.settings()
+                self.assertEqual(s_ftp.storage_engine, "ftp")
+                self.assertEqual(s_ftp.data_dir, data)
+                self.assertEqual(s_ftp.storage_spec.redacted_path, "ftps://nas.local/mail")
+
         self.assertIsNone(config.redact_url(None))
         self.assertEqual(config.redact_url("https://cdn.example/a.pdf"), "https://cdn.example/a.pdf")
         self.assertEqual(

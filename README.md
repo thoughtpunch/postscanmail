@@ -5,14 +5,24 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-23%20Tools%20%7C%204%20Prompts%20%7C%203%20Resources-14B8A6" alt="MCP Ready" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-25%20Tools%20%7C%204%20Prompts%20%7C%207%20Resources-14B8A6" alt="MCP Ready" /></a>
   <a href="docs/SLASH_COMMANDS.md"><img src="https://img.shields.io/badge/Clients-Claude%20%7C%20Codex%20%7C%20Antigravity-F59E0B" alt="Claude, Codex, and Antigravity" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail/ci.yml?label=CI" alt="CI" /></a>
 </p>
 
 # postscanmail
 
-> **Unofficial project** — not affiliated with, endorsed by, or sponsored by PostScan Mail.
+> [!IMPORTANT]
+> **Unofficial & Unaffiliated — Trademark Notice**
+>
+> This is an **independent, unofficial open-source project**. It is **in no way affiliated with, endorsed by, sponsored by, authorized by, or officially connected to PostScan Mail**.
+>
+> **We make no claim to and expressly disclaim any rights to the "PostScan Mail" trademark, brand, or service marks.** All trademarks, logos, and brand names are the property of their respective owners and are used here strictly for descriptive interoperability to identify the compatible third-party API.
+>
+> For official documentation and instructions on building your own integration directly, please read PostScan Mail's official repositories:
+> - **API Documentation:** [https://github.com/PostScanMail/api-docs](https://github.com/PostScanMail/api-docs)
+> - **Code Examples:** [https://github.com/PostScanMail/api-examples](https://github.com/PostScanMail/api-examples)
+> - **Postman Collection:** [https://github.com/PostScanMail/postman-collection](https://github.com/PostScanMail/postman-collection)
 
 Download, OCR, organize, full-text index, and search your [PostScan Mail](https://www.postscanmail.com) virtual mailbox from the terminal (`psm`) or from AI agents (**Claude Code**, **Claude Desktop**, **OpenAI Codex**, **Google Antigravity / AGY**, Cursor, and any MCP client) over the [Model Context Protocol](https://modelcontextprotocol.io).
 
@@ -34,6 +44,8 @@ PostScan Mail publishes a REST API ([PostScanMail/api-docs](https://github.com/P
 - **3-tier OCR pipeline**: Reuses existing PDF text layers (`pdftotext`), falls back to native **Apple Vision** on macOS (`tools/vision_ocr.swift`, compiled on first run), and falls back to **Tesseract** everywhere else.
 - **RAG-ready retrieval + vision fallback**: `search_passages` returns the best-matching scanned pages with surrounding context; `view_mail_page` and `view_mail_cover` let multimodal agents visually inspect tables, checkboxes, handwriting, or blurry scans.
 - **Safety by design**: Atomic credential-free signed downloads, census integrity verification, `destructiveHint` MCP annotations on `shred_item` / `discard_item`, CLI confirmation prompts, and hard blocks against enabling account-wide `auto_shred` / `auto_discard` via MCP.
+- **5 configurable storage destinations**: Store archives locally (`local`/`file://`), on mounted NAS/SMB/NFS shares (`mnt://` with mount verification), over `ftp://`/`ftps://`, over `webdav://`/`webdavs://` (Nextcloud/Synology), or on `s3://` (AWS S3/R2/MinIO/B2) via `MAIL_STORAGE_PATH`.
+- **Draft 2020-12 JSON Schemas**: Formal schemas for physical mail items, mailing addresses, RAG passages, audit reports, automation rules, and storage configs—exposed via `schemas/`, `psm schema`, and MCP (`get_schema`, `psm://schemas/{name}`).
 - **First-class slash commands & skills**: Ships native MCP prompts, `.claude/commands/` for Claude Code, and `.agents/skills/` for Codex and Antigravity.
 
 ---
@@ -61,7 +73,8 @@ uv tool install --editable .
 
 **Environment options** (see [.env.example](.env.example)):
 - `POSTSCANMAIL_API_KEY` (or `PSM_API_KEY`): API key from the PostScan Mail Developer API dashboard.
-- `PSM_DATA_DIR`: Archive directory (defaults to `~/Documents/postscanmail` so iCloud Desktop & Documents sync keeps a backup).
+- `MAIL_STORAGE_PATH` (and optional `MAIL_STORAGE_ENGINE`): Archive destination — supports `local`/`file://`, `mnt://` (mounted NAS/external volumes), `ftp://`/`ftps://`, `webdav://`/`webdavs://`, and `s3://` (see [docs/STORAGE.md](docs/STORAGE.md)).
+- `PSM_DATA_DIR`: Local archive / cache directory (defaults to `~/Documents/postscanmail` for local mode, or `~/.cache/postscanmail` for remote storage backends).
 - `PSM_OCR_ENGINE`: Override automatic OCR selection (`vision` or `tesseract`).
 
 ---
@@ -112,10 +125,10 @@ Ready-to-copy configs for all clients live in [examples/mcp/](examples/mcp/), an
 
 | Category | Capabilities |
 | --- | --- |
-| **Offline Retrieval (12 read-only tools)** | `search_passages`, `search_mail`, `read_mail`, `read_mail_text`, `get_mail`, `list_mail`, `recent_mail`, `view_mail_page`, `view_mail_cover`, `mail_stats`, `list_senders`, `audit_mail` |
+| **Offline Retrieval, Storage & Schemas (14 read-only tools)** | `search_passages`, `search_mail`, `read_mail`, `read_mail_text`, `get_mail`, `list_mail`, `recent_mail`, `view_mail_page`, `view_mail_cover`, `mail_stats`, `list_senders`, `audit_mail`, `storage_info`, `get_schema` |
 | **Archive Sync (1 tool)** | `sync_mail(ocr, limit, force)` |
 | **Remote API Actions (10 tools)** | `open_items`, `cancel_open_items`, `rescan_item`, `cancel_rescan_item`, `shred_item` *(destructive)*, `cancel_shred_items`, `discard_item` *(destructive)*, `cancel_discard_items`, `list_automation_rules`, `set_automation_rule` *(destructive)* |
-| **Resources (3)** | `psm://stats`, `psm://mail/{mail_id}/text`, `psm://mail/{mail_id}/meta` |
+| **Resources (7)** | `psm://stats`, `psm://storage`, `psm://schemas`, `psm://schemas/{name}`, `psm://mail/{mail_id}/text`, `psm://mail/{mail_id}/meta`, `psm://mail/{mail_id}/schema-doc` |
 | **Prompts (4)** | `mail_digest`, `mail_triage`, `mail_search_qa`, `mail_audit` |
 
 ---
@@ -158,6 +171,14 @@ uv run psm senders                       # top senders by item count
 uv run psm stats                         # archive counts, date range, status breakdown
 uv run psm audit                         # scan quality, resolution bands, and held-item report
 uv run psm --json list -n 5              # machine-readable JSON for any command
+
+# Storage & JSON Schemas
+uv run psm storage info                  # inspect active MAIL_STORAGE_PATH engine & destination
+uv run psm storage check                 # verify mount health, FTP/WebDAV auth, or S3 bucket
+uv run psm storage push                  # mirror archived items to remote storage backend
+uv run psm schema list                   # list Draft 2020-12 JSON Schemas
+uv run psm schema show physical-mail     # print PhysicalMailItem schema (or mailing-address, bundle, ...)
+uv run psm schema item 100042            # output one item as a schema-conformant JSON document
 
 # Remote PostScan Mail API actions
 uv run psm api rules                     # inspect automation rules
@@ -220,7 +241,9 @@ uv run coverage report -m
 
 | Document | Contents |
 | --- | --- |
-| [docs/MCP.md](docs/MCP.md) | Complete MCP server reference (23 tools, 3 resources, 4 prompts, client configs) |
+| [docs/MCP.md](docs/MCP.md) | Complete MCP server reference (25 tools, 7 resources, 4 prompts, client configs) |
+| [docs/STORAGE.md](docs/STORAGE.md) | Configurable storage engines (`local`, `mnt`, `ftp`, `webdav`, `s3`) via `MAIL_STORAGE_PATH` |
+| [docs/SCHEMAS.md](docs/SCHEMAS.md) | Draft 2020-12 JSON Schemas for physical mail, addresses, passages, audits, rules & storage ([schemas/](schemas/)) |
 | [docs/SLASH_COMMANDS.md](docs/SLASH_COMMANDS.md) | Slash commands for Claude Code, Codex, Antigravity, and MCP clients |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, Mermaid data-flow diagram, SQLite schema, and safety invariants |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Daily `launchd` ingest, scan quality audit, status lifecycle, and physical mail triage |
@@ -228,6 +251,7 @@ uv run coverage report -m
 | [CHANGELOG.md](CHANGELOG.md) | Release history |
 | [ROADMAP.md](ROADMAP.md) | Planned milestones (`v0.1` pinned, `v0.2`, `v0.3`) |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Local development, testing, and PR workflow |
+| [CONTRIBUTORS.md](CONTRIBUTORS.md) | Project maintainers and contributors |
 | [SECURITY.md](SECURITY.md) | Secret handling, signed URL protections, destructive guardrails, and reporting |
 | [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | Community standards |
 
@@ -238,6 +262,34 @@ uv run coverage report -m
 ```sh
 cd ts && pnpm install && pnpm run typecheck && pnpm run build
 ```
+
+---
+
+## Related Projects & Prior Art
+
+### PostScan Mail Ecosystem
+- [PostScanMail/api-docs](https://github.com/PostScanMail/api-docs) — Official PostScan Mail Virtual Mailbox Account Docs v2 REST API specification.
+- [PostScanMail/api-examples](https://github.com/PostScanMail/api-examples) — Official Node.js, Python, and cURL API examples.
+- [PostScanMail/postman-collection](https://github.com/PostScanMail/postman-collection) — Official Postman collection for exploring PostScan Mail endpoints.
+- [Kendall-Lang/mailroom-router](https://github.com/Kendall-Lang/mailroom-router) — Phone mail scanner that routes physical mail to PostScan Mail, Anytime Mailbox, or iPostal1.
+
+### Virtual Mailbox CLIs, Archivers & Postal MCP Servers
+- [usiegj00/earthclassmail-mcp](https://github.com/usiegj00/earthclassmail-mcp) — MCP server for Earth Class Mail virtual mailboxes.
+- [csima/ecm-cli](https://github.com/csima/ecm-cli) — Terminal CLI for managing an Earth Class Mail virtual mailbox.
+- [yanokwa/BulkScanDownloader](https://github.com/yanokwa/BulkScanDownloader) — Command-line bulk scan downloader for Earth Class Mail.
+- [arbengine/mailbox-mcp](https://github.com/arbengine/mailbox-mcp) — Postal mail API and MCP server (`mailbox.bot`) giving AI agents a street address plus inbound/outbound mail.
+- [optimize-overseas/lob-mcp](https://github.com/optimize-overseas/lob-mcp) — MCP server for the Lob API to verify addresses and send physical letters, postcards, and checks.
+
+### Self-Hosted Document / Mail Archives & MCPs
+- [paperless-ngx/paperless-ngx](https://github.com/paperless-ngx/paperless-ngx) — Open-source self-hosted document management system with OCR, tagging, and full-text search.
+- [clusterzx/paperless-ai](https://github.com/clusterzx/paperless-ai) — AI companion for Paperless-ngx with automated tagging, local OCR, cited Q&A, and MCP support.
+- Paperless-ngx MCP servers: [baruchiro/paperless-mcp](https://github.com/baruchiro/paperless-mcp), [barryw/PaperlessMCP](https://github.com/barryw/PaperlessMCP), [freeformz/paperless-ngx-mcp](https://github.com/freeformz/paperless-ngx-mcp), and [cubinet-code/paperless-ngx-mcp](https://github.com/cubinet-code/paperless-ngx-mcp).
+- [s1t5/mail-archiver](https://github.com/s1t5/mail-archiver) — Self-hosted email archiver with full-text search, export, and read-only MCP access.
+
+### USPS Informed Delivery & Physical Mail Automations
+- [moralmunky/Home-Assistant-Mail-And-Packages](https://github.com/moralmunky/Home-Assistant-Mail-And-Packages) — Home Assistant integration extracting USPS Informed Delivery mail images and package counts.
+- [thejeffreystone/usps2mqtt](https://github.com/thejeffreystone/usps2mqtt) & [aneisch/informed-delivery-home-assistant](https://github.com/aneisch/informed-delivery-home-assistant) — IMAP-based USPS Informed Delivery bridges to MQTT and Home Assistant.
+- [taslim/usps-mail-alerts](https://github.com/taslim/usps-mail-alerts) — Automates reminders from USPS Informed Delivery digest emails.
 
 ---
 

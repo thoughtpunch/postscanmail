@@ -152,6 +152,23 @@ class CliTests(unittest.TestCase):
             self.assertIn('"installed": true', self.run_cli("schedule", "status").output)
             self.assertIn("started", self.run_cli("schedule", "run").output)
 
+    def test_storage_and_schema_commands(self):
+        self.assertIn('"engine": "local"', self.run_cli("storage", "info").output)
+        self.assertIn('"verified": true', self.run_cli("storage", "check").output)
+        self.assertIn('"items": 0', self.run_cli("storage", "push").output)
+
+        self.assertIn("PhysicalMailItem", self.run_cli("schema", "list").output)
+        self.assertIn('"name": "physical-mail"', self.run_cli("--json", "schema", "list").output)
+        self.assertIn('"title": "PhysicalMailItem"', self.run_cli("schema", "show", "physical-mail").output)
+        self.assertIn('"title": "PostScanMailSchemaBundle"', self.run_cli("schema", "show").output)
+
+        export_dir = self.data / "exported-schemas"
+        self.assertIn("exported 7 schema files", self.run_cli("schema", "export", str(export_dir)).output)
+        self.assertIn("physical-mail.schema.json", self.run_cli("--json", "schema", "export", str(export_dir)).output)
+
+        self.assertIn('"mail_id": "7"', self.run_cli("schema", "item", "7").output)
+        self.assertNotEqual(self.run_cli("schema", "item", "999").exit_code, 0)
+
     def test_api_commands_redact_urls_group_addresses_and_confirm(self):
         items_out = self.run_cli("api", "items")
         self.assertEqual(items_out.exit_code, 0)
