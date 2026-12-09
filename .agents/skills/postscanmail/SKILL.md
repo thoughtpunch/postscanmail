@@ -25,4 +25,4 @@ Use the `postscanmail` MCP server (or `uv run psm ...` when operating from a she
 - **Irreversible destruction**: `shred_item` and `discard_item` physically destroy mail. NEVER call them without explicit user confirmation naming the exact `mail_id` and sender.
 - **Account-wide rules**: Never enable `auto_shred` or `auto_discard` via MCP; destructive automation must be confirmed interactively by the owner.
 - **Secrets**: Never print `.env`, `POSTSCANMAIL_API_KEY`, or signed `cover_image` / `pdf_content` URLs into logs, commits, or configs.
-- **Archive integrity**: Never delete, move, or manually edit files inside `~/Documents/postscanmail` (or `$PSM_DATA_DIR`) outside `psm sync` / `sync_mail`.
+- **Archive integrity**: Never delete, move, or manually edit files inside `~/Documents/postscanmail` (or `$PSM_DATA_DIR`) outside `psm sync` / `sync_mail`, except through validated `save_mail_extraction` writes (which persist to `extractions/<mail_id>.json` without mutating raw `meta.json`).

@@ -277,23 +277,29 @@ class McpStdioProtocolTests(unittest.TestCase):
 
                         tools = await session.list_tools()
                         tool_names = {t.name for t in tools.tools}
-                        self.assertEqual(len(tool_names), 25)
+                        self.assertEqual(len(tool_names), 27)
                         self.assertIn("audit_mail", tool_names)
                         self.assertIn("storage_info", tool_names)
                         self.assertIn("get_schema", tool_names)
+                        self.assertIn("get_mail_extraction", tool_names)
+                        self.assertIn("save_mail_extraction", tool_names)
                         self.assertIn("search_passages", tool_names)
                         by_name = {t.name: t for t in tools.tools}
                         self.assertTrue(by_name["shred_item"].annotations.destructive_hint)
                         self.assertTrue(by_name["search_mail"].annotations.read_only_hint)
+                        self.assertTrue(by_name["get_mail_extraction"].annotations.read_only_hint)
+                        self.assertFalse(by_name["save_mail_extraction"].annotations.read_only_hint)
                         self.assertTrue(by_name["open_items"].annotations.open_world_hint)
 
                         prompts = await session.list_prompts()
                         self.assertEqual(
                             {p.name for p in prompts.prompts},
-                            {"mail_digest", "mail_triage", "mail_search_qa", "mail_audit"},
+                            {"mail_digest", "mail_triage", "mail_search_qa", "mail_audit", "mail_extract"},
                         )
                         p_res = await session.get_prompt("mail_digest", {"days": "7"})
                         self.assertIn("recent_mail(days=7)", p_res.messages[0].content.text)
+                        ext_prompt = await session.get_prompt("mail_extract", {"mail_id": "42"})
+                        self.assertIn("save_mail_extraction", ext_prompt.messages[0].content.text)
 
                         res_list = await session.list_resources()
                         uris = {str(r.uri) for r in res_list.resources}

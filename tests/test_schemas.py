@@ -19,7 +19,17 @@ class SchemaTests(unittest.TestCase):
         names = [c["name"] for c in catalog]
         self.assertEqual(
             set(names),
-            {"physical-mail", "mailing-address", "mail-passage", "mail-audit", "storage-config", "automation-rule", "bundle"},
+            {
+                "physical-mail",
+                "mailing-address",
+                "postal-address",
+                "mail-extraction",
+                "mail-passage",
+                "mail-audit",
+                "storage-config",
+                "automation-rule",
+                "bundle",
+            },
         )
 
         for name in names:
@@ -36,7 +46,7 @@ class SchemaTests(unittest.TestCase):
     def test_export_schemas_writes_all_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             written = schemas.export_schemas(Path(tmp))
-            self.assertEqual(len(written), 7)
+            self.assertEqual(len(written), 9)
             for p in written:
                 Draft202012Validator.check_schema(json.loads(p.read_text()))
 
@@ -62,8 +72,63 @@ class SchemaTests(unittest.TestCase):
             # PhysicalMailItem + MailingAddress validation
             row = store.get("100")
             mail_doc = schemas.mail_item_document(row, storage_doc)
-            Draft202012Validator(schemas.get_schema("physical-mail")).validate(mail_doc)
-            Draft202012Validator(schemas.get_schema("mailing-address")).validate(mail_doc["address"])
+            self.assertNotIn("extraction", mail_doc)
+            schemas.validate_schema("physical-mail", mail_doc)
+            schemas.validate_schema("mailing-address", mail_doc["address"])
+            # Embedded MailExtraction validates offline via referencing.Registry
+            sample_ext = {
+                "schema_version": "1.0",
+                "mail_id": "100",
+                "observed": {"sender_raw": "Acme Bank", "recipient_raw": "Alex", "envelope_text": None, "letter_date_raw": None},
+                "normalized": {
+                    "parties": {
+                        "sender": {
+                            "name": None,
+                            "organization": "Acme Bank",
+                            "address": {
+                                "jscontact": {"@type": "Address", "countryCode": "US", "full": "101 W MAIN ST PMB 300, MIAMI, FL 33101"},
+                                "usps_pub28": {"pmb": "300", "city": "MIAMI", "state": "FL", "zip5": "33101"},
+                            },
+                        },
+                        "recipient": None,
+                    },
+                    "postal": {
+                        "processing_category": "letter",
+                        "service_class": "first_class_mail",
+                        "packaging": "window_envelope",
+                        "postage_payment": "meter",
+                        "extra_services": ["certified_mail"],
+                        "endorsements": ["return_service_requested"],
+                        "postmark_date": "2026-11-04",
+                        "tracking_numbers": ["9407111899562537864112"],
+                    },
+                },
+                "resolved": {"sender_id": None, "sender_name": None, "match_score": None, "alias_source": None},
+                "document": {
+                    "document_type": "bank_statement",
+                    "printed_date": "2026-11-02",
+                    "due_dates": ["2026-12-01"],
+                    "amounts": [{"label": "Balance Due", "amount": "142.50", "currency": "USD"}],
+                    "summary": "Monthly statement",
+                },
+                "provenance": {
+                    "ingested_at": "2026-11-05T00:00:00Z",
+                    "method": "mcp_agent",
+                    "source_revision": "abc123",
+                    "normalizer_version": "1.0.0",
+                    "reported_model": "claude",
+                },
+                "field_provenance": {
+                    "document.amounts": {"source": "pdf_text", "evidence_ref": "p.1", "confidence": 0.95},
+                },
+            }
+            schemas.validate_schema("mail-extraction", sample_ext)
+            enriched_doc = schemas.mail_item_document(row, storage_doc, extraction=sample_ext)
+            schemas.validate_schema("physical-mail", enriched_doc)
+            # Invalid payload rejected with safe path message
+            with self.assertRaises(ValueError) as ctx_err:
+                schemas.validate_schema("mail-extraction", {"schema_version": "1.0"})
+            self.assertIn("Schema validation failed", str(ctx_err.exception))
             # Unknown ocr_engine normalized to None
             self.assertIsNone(mail_doc["archive"]["ocr_engine"])
 

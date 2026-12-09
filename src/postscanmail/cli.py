@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from . import audit as auditmod
+from . import extract as extractmod
 from . import schedule as sched
 from . import schemas as schemamod
 from . import sync as syncmod
@@ -317,7 +318,58 @@ def schema_item_cmd(ctx: Ctx, mail_id: str) -> None:
     row = ctx.store.get(mail_id)
     if row is None:
         raise click.ClickException(f"{mail_id} not in local index; run `psm sync`")
-    ctx.out(schemamod.mail_item_document(row, ctx.s.storage_backend().info()))
+    ext = extractmod.get_extraction(ctx.s, mail_id, store=ctx.store)
+    ctx.out(schemamod.mail_item_document(row, ctx.s.storage_backend().info(), extraction=ext))
+
+
+@main.command("extract")
+@pass_ctx
+@click.argument("mail_id", required=False)
+@click.option("--all-missing", is_flag=True, help="Extract all archived items lacking a stored extraction.")
+@click.option(
+    "--mode",
+    type=click.Choice(["deterministic", "llm"]),
+    default="deterministic",
+    show_default=True,
+    help="Extraction mode: offline rule-based (default) or opt-in BYOM OpenAI-compatible HTTP endpoint.",
+)
+@click.option("--vision", is_flag=True, help="Include cover.jpg image when running with --mode llm.")
+@click.option("--force", "--overwrite", "overwrite", is_flag=True, help="Overwrite an existing extraction.")
+@click.option("--max-items", default=50, show_default=True, help="Maximum items to process under --all-missing.")
+def extract_cmd(
+    ctx: Ctx,
+    mail_id: str | None,
+    all_missing: bool,
+    mode: str,
+    vision: bool,
+    overwrite: bool,
+    max_items: int,
+) -> None:
+    """Extract standardized JSContact 2.0 / USPS Pub 28 address, postal, and document metadata."""
+    if not mail_id and not all_missing:
+        raise click.ClickException("Specify MAIL_ID or pass --all-missing")
+    if mail_id:
+        targets = [mail_id]
+    else:
+        rows = ctx.store.db.execute(
+            "SELECT i.mail_id FROM items i LEFT JOIN extractions e ON e.mail_id = i.mail_id "
+            "WHERE e.mail_id IS NULL ORDER BY i.received_at DESC LIMIT ?",
+            (max(1, max_items),),
+        ).fetchall()
+        targets = [r["mail_id"] for r in rows]
+
+    saved: list[dict] = []
+    for mid in targets:
+        if mode == "llm":
+            raw = extractmod.extract_with_llm(ctx.store, ctx.s, mid, vision=vision)
+            doc = extractmod.save_extraction(
+                ctx.s, mid, raw, method="llm", overwrite=overwrite, reported_model=ctx.s.llm_model
+            )
+        else:
+            raw = extractmod.extract_deterministic(ctx.store, ctx.s, mid)
+            doc = extractmod.save_extraction(ctx.s, mid, raw, method="deterministic", overwrite=overwrite)
+        saved.append(doc)
+    ctx.out(saved[0] if (mail_id and saved) else {"extracted": len(saved), "mail_ids": [d["mail_id"] for d in saved]})
 
 
 # ---- scheduled sync ---------------------------------------------------------

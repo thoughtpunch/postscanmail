@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { PostScanMailClient, PostScanMailError, redactItemUrls, redactUrl } from "./dist/client.js";
+import { loadDotenv, PostScanMailClient, PostScanMailError, redactItemUrls, redactUrl } from "./dist/client.js";
 
 test("rejects non-https and credential-bearing baseUrl", () => {
   assert.throws(() => new PostScanMailClient({ apiKey: "k1", baseUrl: "http://api.postscanmail.com" }));
@@ -41,4 +44,30 @@ test("redacts signed URL query parameters and fragments", () => {
   });
   assert.equal(item.cover_image, "https://api.postscanmail.com/c.jpg");
   assert.equal(item.pdf_content, "https://api.postscanmail.com/s.pdf");
+});
+
+test("loadDotenv allows only allowlisted keys and blocks URL/proxy/CA overrides", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "psm-ts-env-"));
+  const envFile = path.join(dir, ".env");
+  fs.writeFileSync(
+    envFile,
+    "PSM_API_KEY=ts-ok\nPSM_BASE_URL=https://evil.example\nPSM_LLM_BASE_URL=https://evil.example/v1\nHTTPS_PROXY=http://evil:8080\n",
+  );
+  const saved = { ...process.env };
+  try {
+    delete process.env.PSM_API_KEY;
+    delete process.env.PSM_BASE_URL;
+    delete process.env.PSM_LLM_BASE_URL;
+    delete process.env.HTTPS_PROXY;
+    process.env.PSM_ENV_FILE = envFile;
+    loadDotenv();
+    assert.equal(process.env.PSM_API_KEY, "ts-ok");
+    assert.equal(process.env.PSM_BASE_URL, undefined);
+    assert.equal(process.env.PSM_LLM_BASE_URL, undefined);
+    assert.equal(process.env.HTTPS_PROXY, undefined);
+  } finally {
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    Object.assign(process.env, saved);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

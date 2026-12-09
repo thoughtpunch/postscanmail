@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/postal-address.schema.json",
+  "title": "PostalAddress",
+  "description": "RFC 9553/9982 (JSContact 2.0) postal address with optional sibling USPS Publication 28 structured fields (distinguishing PMB from PO BOX).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "jscontact"
+  ],
+  "properties": {
+    "jscontact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "@type",
+        "full"
+      ],
+      "properties": {
+        "@type": {
+          "const": "Address"
+        },
+        "countryCode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z]{2}$",
+          "description": "ISO 3166-1 alpha-2 country code."
+        },
+        "full": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "components": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "value"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "apartment",
+                  "block",
+                  "building",
+                  "country",
+                  "direction",
+                  "district",
+                  "floor",
+                  "landmark",
+                  "locality",
+                  "name",
+                  "number",
+                  "postOfficeBox",
+                  "postcode",
+                  "region",
+                  "room",
+                  "separator",
+                  "subdistrict"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              }
+            }
+          }
+        }
+      }
+    },
+    "usps_pub28": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "description": "Optional USPS Publication 28 structured components for US addresses (sibling wrapper preserving strict JSContact conformance).",
+      "properties": {
+        "recipient": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "firm": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "attention": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "primary_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32
+        },
+        "predirectional": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 8
+        },
+        "street_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "street_suffix": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16
+        },
+        "postdirectional": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 8
+        },
+        "secondary_unit_designator": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16
+        },
+        "secondary_unit_number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32
+        },
+        "pmb": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32,
+          "description": "Private Mailbox identifier (distinct from PO BOX)."
+        },
+        "po_box": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 32,
+          "description": "USPS PO Box number (never used for PMB)."
+        },
+        "city": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[A-Z]{2}$"
+        },
+        "zip5": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{5}$"
+        },
+        "zip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}$"
+        },
+        "urbanization": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        }
+      }
+    }
+  }
+}

@@ -41,8 +41,15 @@ classifiers = [
 dependencies = [
   "click>=8.1",
   "httpx>=0.27",
+  "jsonschema>=4.23",
   "mcp>=2.0,<3",
   "rich>=13",
+]
+
+[project.optional-dependencies]
+extract = [
+  "dateparser>=1.2",
+  "rapidfuzz>=3.9",
 ]
 
 [project.urls]
