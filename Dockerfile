@@ -4,7 +4,7 @@
 # System packages (Debian): poppler-utils (GPL-2.0-or-later) and tesseract-ocr (Apache-2.0);
 # Python application package (postscanmail-mcp): MIT. See docs/DOCKER.md for details.
 
-FROM ghcr.io/astral-sh/uv:0.10.4@sha256:4cac394b6b72846f8a85a7a0e577c6d61d4e17fe2ccee65d9451a8b3c9efb4ac AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS builder
 COPY --from=uv /uv /uvx /usr/local/bin/
