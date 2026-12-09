@@ -1,0 +1,415 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-extraction.schema.json",
+  "title": "MailExtraction",
+  "description": "Four-layer downstream extraction (observed, normalized, resolved, document) with USPS DMM enums and top-level plus per-field provenance.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "mail_id",
+    "observed",
+    "normalized",
+    "resolved",
+    "document",
+    "provenance",
+    "field_provenance"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "mail_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{1,100}$"
+    },
+    "observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sender_raw": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "recipient_raw": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        },
+        "envelope_text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "letter_date_raw": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        }
+      }
+    },
+    "normalized": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parties",
+        "postal"
+      ],
+      "properties": {
+        "parties": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sender": {
+              "$ref": "#/$defs/MailParty"
+            },
+            "recipient": {
+              "$ref": "#/$defs/MailParty"
+            }
+          }
+        },
+        "postal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "processing_category": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "letter",
+                "flat",
+                "machinable_parcel",
+                "nonstandard_parcel",
+                null
+              ]
+            },
+            "service_class": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "priority_mail_express",
+                "priority_mail",
+                "first_class_mail",
+                "periodicals",
+                "usps_marketing_mail",
+                "parcel_select",
+                "bound_printed_matter",
+                "media_mail",
+                "library_mail",
+                "usps_ground_advantage",
+                null
+              ]
+            },
+            "packaging": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "envelope",
+                "window_envelope",
+                "flat_envelope",
+                "postcard",
+                "box",
+                "tube",
+                "wrapper",
+                null
+              ]
+            },
+            "postage_payment": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "enum": [
+                "stamp",
+                "meter",
+                "permit_imprint",
+                "pc_postage",
+                "business_reply",
+                "penalty_mail",
+                null
+              ]
+            },
+            "extra_services": {
+              "type": "array",
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "certified_mail",
+                  "registered_mail",
+                  "insured_mail",
+                  "return_receipt",
+                  "signature_confirmation",
+                  "restricted_delivery",
+                  "adult_signature"
+                ]
+              }
+            },
+            "endorsements": {
+              "type": "array",
+              "maxItems": 10,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "enum": [
+                  "return_service_requested",
+                  "address_service_requested",
+                  "forwarding_service_requested",
+                  "change_service_requested",
+                  "electronic_service_requested",
+                  "temp_return_service_requested"
+                ]
+              }
+            },
+            "postmark_date": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            },
+            "tracking_numbers": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "string",
+                "minLength": 4,
+                "maxLength": 64
+              }
+            }
+          }
+        }
+      }
+    },
+    "resolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sender_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "sender_name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "match_score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        "alias_source": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "document_type": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 100
+        },
+        "printed_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "due_dates": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+          }
+        },
+        "amounts": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 100
+              },
+              "amount": {
+                "type": "string",
+                "pattern": "^-?[0-9]+(?:\\.[0-9]{1,2})?$"
+              },
+              "currency": {
+                "type": "string",
+                "pattern": "^[A-Z]{3}$"
+              }
+            }
+          }
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 1000
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ingested_at",
+        "method",
+        "source_revision",
+        "normalizer_version"
+      ],
+      "properties": {
+        "ingested_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T.+Z$"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "deterministic",
+            "llm",
+            "mcp_agent",
+            "user"
+          ]
+        },
+        "source_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "normalizer_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "reported_model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        }
+      }
+    },
+    "field_provenance": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source",
+          "confidence"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "postscanmail_api",
+              "cover_ocr",
+              "pdf_text",
+              "deterministic",
+              "alias_table",
+              "llm",
+              "mcp_agent",
+              "user"
+            ]
+          },
+          "evidence_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 128
+          },
+          "confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "MailParty": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "organization": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 200
+        },
+        "address": {
+          "anyOf": [
+            {
+              "$ref": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/postal-address.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

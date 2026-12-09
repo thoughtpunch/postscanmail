@@ -8,11 +8,24 @@ import { fileURLToPath } from "node:url";
  * Spec: https://github.com/PostScanMail/api-docs
  */
 
-const DOTENV_DISALLOWED_KEYS = new Set(["PSM_BASE_URL"]);
+const DOTENV_ALLOWED_KEYS = new Set([
+  "PSM_API_KEY",
+  "POSTSCANMAIL_API_KEY",
+  "PSM_DATA_DIR",
+  "MAIL_STORAGE_PATH",
+  "MAIL_STORAGE_ENGINE",
+  "MAIL_STORAGE_ENDPOINT",
+  "MAIL_STORAGE_USER",
+  "MAIL_STORAGE_PASSWORD",
+  "MAIL_STORAGE_REGION",
+  "PSM_OCR_ENGINE",
+  "PSM_LLM_MODEL",
+  "PSM_LLM_API_KEY",
+]);
 
 /**
- * Load trusted .env files into process.env without overriding existing values
- * or accepting PSM_BASE_URL overrides.
+ * Load allowlisted keys from trusted .env files into process.env without overriding
+ * existing values or accepting URL/proxy/CA overrides.
  */
 export function loadDotenv(): void {
   const candidates: string[] = [];
@@ -28,7 +41,7 @@ export function loadDotenv(): void {
       const line = raw.trim();
       if (!line || line.startsWith("#")) continue;
       const m = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
-      if (!m || DOTENV_DISALLOWED_KEYS.has(m[1])) continue;
+      if (!m || !DOTENV_ALLOWED_KEYS.has(m[1])) continue;
       let v = m[2].trim();
       if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
       if (process.env[m[1]] === undefined) process.env[m[1]] = v;

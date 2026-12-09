@@ -15,7 +15,21 @@ DEFAULT_DATA_DIR = "~/Documents/postscanmail"
 DEFAULT_REMOTE_CACHE_DIR = "~/.cache/postscanmail"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 USER_CONFIG_ENV = Path.home() / ".config" / "postscanmail" / ".env"
-_DOTENV_DISALLOWED_KEYS = frozenset({"PSM_BASE_URL"})
+_DOTENV_ALLOWED_KEYS = frozenset({
+    "PSM_API_KEY",
+    "POSTSCANMAIL_API_KEY",
+    "PSM_DATA_DIR",
+    "MAIL_STORAGE_PATH",
+    "MAIL_STORAGE_ENGINE",
+    "MAIL_STORAGE_ENDPOINT",
+    "MAIL_STORAGE_USER",
+    "MAIL_STORAGE_PASSWORD",
+    "MAIL_STORAGE_REGION",
+    "PSM_OCR_ENGINE",
+    "PSM_LLM_MODEL",
+    "PSM_LLM_API_KEY",
+    "PSM_SENDER_MATCH_THRESHOLD",
+})
 _SIGNED_URL_FIELDS = ("cover_image", "pdf_content")
 
 
@@ -48,10 +62,28 @@ def _dotenv_candidates() -> list[Path]:
     return paths
 
 
+def _candidate_data_roots() -> list[Path]:
+    roots: list[Path] = []
+    raw_storage = os.environ.get("MAIL_STORAGE_PATH")
+    if raw_storage and detect_engine(raw_storage, os.environ.get("MAIL_STORAGE_ENGINE")) in ("local", "mnt"):
+        roots.append(_local_path_from_uri(raw_storage).resolve())
+    env_data = os.environ.get("PSM_DATA_DIR")
+    if env_data:
+        roots.append(Path(env_data).expanduser().resolve())
+    roots.append(Path(DEFAULT_DATA_DIR).expanduser().resolve())
+    return roots
+
+
+def _inside_any_root(candidate: Path, roots: list[Path]) -> bool:
+    resolved = candidate.resolve()
+    return any(resolved.is_relative_to(r) for r in roots)
+
+
 def load_dotenv() -> None:
-    """Load trusted .env files without overriding existing env vars or accepting base URL overrides."""
+    """Load allowlisted keys from trusted .env files, refusing any file inside the archive data dir."""
+    data_roots = _candidate_data_roots()
     for candidate in _dotenv_candidates():
-        if not candidate.is_file():
+        if not candidate.is_file() or _inside_any_root(candidate, data_roots):
             continue
         for raw in candidate.read_text().splitlines():
             line = raw.strip()
@@ -61,7 +93,7 @@ def load_dotenv() -> None:
                 line = line[7:]
             key, _, value = line.partition("=")
             key, value = key.strip(), value.strip()
-            if key in _DOTENV_DISALLOWED_KEYS:
+            if key not in _DOTENV_ALLOWED_KEYS:
                 continue
             if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
                 value = value[1:-1]
@@ -79,6 +111,10 @@ class Settings:
     storage_user: str | None = None
     storage_password: str | None = None
     storage_region: str | None = None
+    llm_base_url: str | None = None
+    llm_model: str | None = None
+    llm_api_key: str | None = None
+    llm_insecure_hosts: tuple[str, ...] = ()
 
     @property
     def db_path(self) -> Path:
@@ -91,6 +127,10 @@ class Settings:
     @property
     def by_sender_dir(self) -> Path:
         return self.data_dir / "by-sender"
+
+    @property
+    def extractions_dir(self) -> Path:
+        return self.data_dir / "extractions"
 
     @property
     def storage_spec(self) -> StorageSpec:
@@ -134,6 +174,10 @@ def settings() -> Settings:
         engine = detect_engine(str(data_dir), explicit_engine)
         storage_path = str(data_dir)
 
+    raw_insecure = os.environ.get("PSM_LLM_INSECURE_HOSTS") or ""
+    insecure_hosts = tuple(h.strip().lower() for h in raw_insecure.split(",") if h.strip())
+    llm_base = (os.environ.get("PSM_LLM_BASE_URL") or "").strip().rstrip("/") or None
+
     return Settings(
         api_key=api_key,
         base_url=base_url,
@@ -144,4 +188,8 @@ def settings() -> Settings:
         storage_user=os.environ.get("MAIL_STORAGE_USER"),
         storage_password=os.environ.get("MAIL_STORAGE_PASSWORD"),
         storage_region=os.environ.get("MAIL_STORAGE_REGION"),
+        llm_base_url=llm_base,
+        llm_model=(os.environ.get("PSM_LLM_MODEL") or "").strip() or None,
+        llm_api_key=(os.environ.get("PSM_LLM_API_KEY") or "").strip() or None,
+        llm_insecure_hosts=insecure_hosts,
     )

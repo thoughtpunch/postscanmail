@@ -171,7 +171,7 @@ class CliTests(unittest.TestCase):
         self.assertIn('"title": "PostScanMailSchemaBundle"', self.run_cli("schema", "show").output)
 
         export_dir = self.data / "exported-schemas"
-        self.assertIn("exported 7 schema files", self.run_cli("schema", "export", str(export_dir)).output)
+        self.assertIn("exported 9 schema files", self.run_cli("schema", "export", str(export_dir)).output)
         self.assertIn("physical-mail.schema.json", self.run_cli("--json", "schema", "export", str(export_dir)).output)
 
         self.assertIn('"mail_id": "7"', self.run_cli("schema", "item", "7").output)

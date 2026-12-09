@@ -68,8 +68,8 @@ def _census(client):
             time.sleep(2 ** attempt)
 
 
-def _write_text(path, text):
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as f:
+def _write_text(path: Path, text: str) -> None:
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, prefix=".tmp-", delete=False) as f:
         tmp = Path(f.name)
         try:
             f.write(text)
@@ -260,20 +260,71 @@ def _sync_locked(
                 report.errors.append(msg)
                 log.warning(msg)
                 say(f"[{done}/{len(records)}] ERROR {msg}")
+    if backend.spec.is_remote:
+        report.uploaded += _mirror_dirty_extractions(s, backend, force=force)
     return report
 
 
-def _acquire_lock(s: Settings):
+def _extraction_mirror_state_path(s: Settings) -> Path:
+    return s.extractions_dir / ".remote-extractions-synced.json"
+
+
+def _mirror_dirty_extractions(s: Settings, backend: StorageBackend, *, force: bool = False) -> int:
+    """Mirror new or updated extractions/<mail_id>.json files to remote storage, clearing dirty state only on success."""
+    ext_dir = s.extractions_dir
+    if not ext_dir.is_dir():
+        return 0
+    state_path = _extraction_mirror_state_path(s)
+    synced: dict[str, str] = {}
+    if state_path.is_file() and not state_path.is_symlink():
+        try:
+            loaded = json.loads(state_path.read_text())
+            if isinstance(loaded, dict):
+                synced = {str(k): str(v) for k, v in loaded.items()}
+        except (OSError, ValueError):
+            synced = {}
+    uploaded = 0
+    dirty = False
+    for path in sorted(ext_dir.iterdir()):
+        if path.name.startswith(".") or path.suffix != ".json" or path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as fh:
+            digest = hashlib.file_digest(fh, "sha256").hexdigest()
+        if not force and synced.get(path.name) == digest:
+            continue
+        backend.upload_file(path, f"extractions/{path.name}")
+        synced[path.name] = digest
+        uploaded += 1
+        dirty = True
+    if dirty:
+        _write_text(state_path, json.dumps(synced, indent=2, sort_keys=True) + "\n")
+    return uploaded
+
+
+def _cleanup_stale_temps(directory: Path) -> None:
+    if not directory.is_dir():
+        return
+    for tmp in directory.glob(".tmp-*"):
+        if not tmp.is_symlink() and tmp.is_file():
+            tmp.unlink(missing_ok=True)
+
+
+def _acquire_lock(s: Settings, *, timeout: float = 0.0):
     s.ensure_storage_ready()
     s.data_dir.mkdir(parents=True, exist_ok=True)
     lock = s.data_dir / ".sync.lock"
     handle = lock.open("a")
-    try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        handle.close()
-        raise RuntimeError("Another sync or storage push is already running") from None
-    return handle
+    deadline = time.monotonic() + max(0.0, timeout)
+    while True:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _cleanup_stale_temps(s.extractions_dir)
+            return handle
+        except BlockingIOError:
+            if time.monotonic() >= deadline:
+                handle.close()
+                raise RuntimeError("Another sync or storage push is already running") from None
+            time.sleep(0.05)
 
 
 def sync(client, store, s, **options):
@@ -290,7 +341,7 @@ def _contained_dir(root: Path, rel_dir: str) -> Path:
 
 
 def push_to_storage(store: Store, s: Settings, storage: StorageBackend | None = None) -> dict[str, int]:
-    """Push all locally archived item folders to the configured storage destination."""
+    """Push all locally archived item folders and extractions to the configured storage destination."""
     with _acquire_lock(s):
         backend = storage or s.storage_backend()
         items = 0
@@ -301,37 +352,43 @@ def push_to_storage(store: Store, s: Settings, storage: StorageBackend | None = 
             if local_dir.is_dir():
                 files += len(backend.sync_item_dir(local_dir, rel_dir))
                 items += 1
+        if backend.spec.is_remote:
+            files += _mirror_dirty_extractions(s, backend, force=True)
         return {"items": items, "files_uploaded": files}
 
 
 def reindex_all(store: Store, s: Settings) -> int:
-    """Rebuild FTS5 index from disk, restoring missing SQLite rows from meta.json files if needed."""
-    if s.mail_dir.is_dir():
-        for meta_path in sorted(s.mail_dir.rglob("meta.json")):
-            dest = meta_path.parent
-            rec = load_meta(meta_path)
-            mail_id = str(rec["mail_id"])
-            if store.get(mail_id) is None:
-                store.upsert_item(rec)
-                pdf = dest / "scan.pdf"
-                cover = dest / "cover.jpg"
-                text_file = dest / "text.txt"
-                fields: dict[str, Any] = {
-                    "dir": str(dest.relative_to(s.data_dir)),
-                    "cover_path": str(cover) if cover.is_file() else None,
-                    "pdf_path": str(pdf) if pdf.is_file() else None,
-                }
-                if text_file.is_file():
-                    fields["text_path"] = str(text_file)
-                    fields["text_chars"] = len(text_file.read_text(errors="replace").strip())
-                if pdf.is_file():
-                    fields["pages"] = archive.pdf_pages(pdf)
-                store.set_files(mail_id, **fields)
-    n = 0
-    for row in store.db.execute("SELECT mail_id FROM items").fetchall():
-        store.reindex_fts(row["mail_id"])
-        n += 1
-    return n
+    """Rebuild FTS5 index and extractions table from disk under .sync.lock."""
+    from .extract import ingest_extractions_from_disk
+
+    with _acquire_lock(s):
+        if s.mail_dir.is_dir():
+            for meta_path in sorted(s.mail_dir.rglob("meta.json")):
+                dest = meta_path.parent
+                rec = load_meta(meta_path)
+                mail_id = str(rec["mail_id"])
+                if store.get(mail_id) is None:
+                    store.upsert_item(rec)
+                    pdf = dest / "scan.pdf"
+                    cover = dest / "cover.jpg"
+                    text_file = dest / "text.txt"
+                    fields: dict[str, Any] = {
+                        "dir": str(dest.relative_to(s.data_dir)),
+                        "cover_path": str(cover) if cover.is_file() else None,
+                        "pdf_path": str(pdf) if pdf.is_file() else None,
+                    }
+                    if text_file.is_file():
+                        fields["text_path"] = str(text_file)
+                        fields["text_chars"] = len(text_file.read_text(errors="replace").strip())
+                    if pdf.is_file():
+                        fields["pages"] = archive.pdf_pages(pdf)
+                    store.set_files(mail_id, **fields)
+        ingest_extractions_from_disk(store, s)
+        n = 0
+        for row in store.db.execute("SELECT mail_id FROM items").fetchall():
+            store.reindex_fts(row["mail_id"])
+            n += 1
+        return n
 
 
 def load_meta(path: Path) -> dict[str, Any]:

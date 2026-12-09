@@ -45,6 +45,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS items_fts USING fts5(
 CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
   mail_id UNINDEXED, page UNINDEXED, sender, body, tokenize='porter unicode61'
 );
+CREATE TABLE IF NOT EXISTS extractions (
+  mail_id          TEXT PRIMARY KEY,
+  canonical_sender TEXT,
+  recipient_name   TEXT,
+  printed_date     TEXT,
+  document_type    TEXT,
+  due_date         TEXT,
+  source_revision  TEXT,
+  method           TEXT,
+  extracted_at     TEXT,
+  data_json        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS extractions_sender ON extractions(canonical_sender);
+CREATE INDEX IF NOT EXISTS extractions_printed ON extractions(printed_date DESC);
+CREATE INDEX IF NOT EXISTS extractions_doctype ON extractions(document_type);
 """
 
 
@@ -118,6 +133,39 @@ class Store:
         self.db.execute(f"UPDATE items SET {sets}, updated_at=datetime('now') WHERE mail_id=:mail_id", {**fields, "mail_id": mail_id})
         self.db.commit()
 
+    def upsert_extraction(self, mail_id: str, doc: dict[str, Any]) -> None:
+        resolved = doc.get("resolved") or {}
+        parties = (doc.get("normalized") or {}).get("parties") or {}
+        sender = parties.get("sender") or {}
+        recipient = parties.get("recipient") or {}
+        document = doc.get("document") or {}
+        prov = doc.get("provenance") or {}
+        due_dates = document.get("due_dates") or []
+        row = {
+            "mail_id": str(mail_id),
+            "canonical_sender": resolved.get("sender_name") or sender.get("organization") or sender.get("name"),
+            "recipient_name": recipient.get("name") or recipient.get("organization"),
+            "printed_date": document.get("printed_date"),
+            "document_type": document.get("document_type"),
+            "due_date": due_dates[0] if due_dates else None,
+            "source_revision": prov.get("source_revision"),
+            "method": prov.get("method"),
+            "extracted_at": prov.get("ingested_at"),
+            "data_json": json.dumps(doc, sort_keys=True),
+        }
+        cols = ", ".join(row)
+        sets = ", ".join(f"{k}=excluded.{k}" for k in row if k != "mail_id")
+        self.db.execute(
+            f"INSERT INTO extractions ({cols}) VALUES ({', '.join(':' + k for k in row)}) "
+            f"ON CONFLICT(mail_id) DO UPDATE SET {sets}",
+            row,
+        )
+        self.db.commit()
+
+    def get_extraction(self, mail_id: str) -> dict[str, Any] | None:
+        row = self.db.execute("SELECT data_json FROM extractions WHERE mail_id=?", (str(mail_id),)).fetchone()
+        return json.loads(row["data_json"]) if row else None
+
     def reindex_fts(self, mail_id: str, body: str | None = None) -> None:
         row = self.get(mail_id)
         if row is None:
@@ -126,17 +174,25 @@ class Store:
             p = Path(row["text_path"])
             body = p.read_text(errors="replace") if p.is_file() else ""
         summary = " ".join(json.loads(row["ai_summary"] or "[]"))
+        ext = self.db.execute(
+            "SELECT canonical_sender, document_type FROM extractions WHERE mail_id=?", (str(mail_id),)
+        ).fetchone()
+        sender_text = " ".join(
+            part for part in (row["sender"], ext["canonical_sender"] if ext else None) if part
+        )
+        if ext and ext["document_type"]:
+            summary = f"{summary} {ext['document_type']}".strip()
         self.db.execute("DELETE FROM items_fts WHERE mail_id=?", (mail_id,))
         self.db.execute(
             "INSERT INTO items_fts (mail_id, sender, summary, body) VALUES (?,?,?,?)",
-            (mail_id, row["sender"] or "", summary, body or ""),
+            (mail_id, sender_text, summary, body or ""),
         )
         self.db.execute("DELETE FROM pages_fts WHERE mail_id=?", (mail_id,))
         for i, page_text in enumerate((body or "").split("\f"), start=1):
             if page_text.strip():
                 self.db.execute(
                     "INSERT INTO pages_fts (mail_id, page, sender, body) VALUES (?,?,?,?)",
-                    (mail_id, i, row["sender"] or "", page_text),
+                    (mail_id, i, sender_text, page_text),
                 )
         self.db.commit()
 
@@ -156,21 +212,37 @@ class Store:
         until: str | None = None,
         missing_pdf: bool = False,
         missing_text: bool = False,
+        canonical_sender: str | None = None,
+        document_type: str | None = None,
+        printed_after: str | None = None,
+        printed_before: str | None = None,
     ) -> list[sqlite3.Row]:
         where, args = [], []
         if sender:
-            where.append("sender LIKE ?"); args.append(f"%{sender}%")
+            where.append("i.sender LIKE ?"); args.append(f"%{sender}%")
         if status:
-            where.append("status LIKE ?"); args.append(f"%{status}%")
+            where.append("i.status LIKE ?"); args.append(f"%{status}%")
         if since:
-            where.append("received_at >= ?"); args.append(since)
+            where.append("i.received_at >= ?"); args.append(since)
         if until:
-            where.append("received_at <= ?"); args.append(until + ("" if " " in until else " 23:59:59"))
+            where.append("i.received_at <= ?"); args.append(until + ("" if " " in until else " 23:59:59"))
         if missing_pdf:
-            where.append("pdf_path IS NULL")
+            where.append("i.pdf_path IS NULL")
         if missing_text:
-            where.append("(text_path IS NULL OR text_chars IS NULL OR text_chars = 0)")
-        sql = "SELECT * FROM items" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY received_at DESC LIMIT ? OFFSET ?"
+            where.append("(i.text_path IS NULL OR i.text_chars IS NULL OR i.text_chars = 0)")
+        if canonical_sender:
+            where.append("e.canonical_sender LIKE ?"); args.append(f"%{canonical_sender}%")
+        if document_type:
+            where.append("e.document_type LIKE ?"); args.append(f"%{document_type}%")
+        if printed_after:
+            where.append("e.printed_date >= ?"); args.append(printed_after)
+        if printed_before:
+            where.append("e.printed_date <= ?"); args.append(printed_before)
+        sql = (
+            "SELECT i.* FROM items i LEFT JOIN extractions e ON e.mail_id = i.mail_id"
+            + (" WHERE " + " AND ".join(where) if where else "")
+            + " ORDER BY i.received_at DESC LIMIT ? OFFSET ?"
+        )
         return self.db.execute(sql, [*args, max(1, limit), max(0, offset)]).fetchall()
 
     @staticmethod

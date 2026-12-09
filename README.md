@@ -5,7 +5,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white" alt="Python 3.12+" /></a>
-  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-25%20Tools%20%7C%204%20Prompts%20%7C%207%20Resources-14B8A6" alt="MCP Ready" /></a>
+  <a href="docs/MCP.md"><img src="https://img.shields.io/badge/MCP-27%20Tools%20%7C%205%20Prompts%20%7C%207%20Resources-14B8A6" alt="MCP Ready" /></a>
   <a href="docs/SLASH_COMMANDS.md"><img src="https://img.shields.io/badge/Clients-Claude%20%7C%20Codex%20%7C%20Antigravity-F59E0B" alt="Claude, Codex, and Antigravity" /></a>
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail/ci.yml?label=CI" alt="CI" /></a>
 </p>
@@ -45,7 +45,7 @@ PostScan Mail publishes a REST API ([PostScanMail/api-docs](https://github.com/P
 - **RAG-ready retrieval + vision fallback**: `search_passages` returns the best-matching scanned pages with surrounding context; `view_mail_page` and `view_mail_cover` let multimodal agents visually inspect tables, checkboxes, handwriting, or blurry scans.
 - **Safety by design**: Atomic credential-free signed downloads, census integrity verification, `destructiveHint` MCP annotations on `shred_item` / `discard_item`, CLI confirmation prompts, and hard blocks against enabling account-wide `auto_shred` / `auto_discard` via MCP.
 - **5 configurable storage destinations**: Store archives locally (`local`/`file://`), on mounted NAS/SMB/NFS shares (`mnt://` with mount verification), over `ftp://`/`ftps://`, over `webdav://`/`webdavs://` (Nextcloud/Synology), or on `s3://` (AWS S3/R2/MinIO/B2) via `MAIL_STORAGE_PATH`.
-- **Draft 2020-12 JSON Schemas**: Formal schemas for physical mail items, mailing addresses, RAG passages, audit reports, automation rules, and storage configs—exposed via `schemas/`, `psm schema`, and MCP (`get_schema`, `psm://schemas/{name}`).
+- **Draft 2020-12 JSON Schemas & BYOM Address Extraction**: Formal schemas for physical mail items, mailing & JSContact 2.0 / USPS Pub 28 postal addresses (`PMB` vs `PO BOX`), 4-layer mail extractions with provenance, RAG passages, audit reports, automation rules, and storage configs—exposed via `schemas/`, `psm schema`, `psm extract` (offline deterministic default or opt-in OpenAI-compatible HTTP BYOM), and MCP (`get_schema`, `save_mail_extraction`, `get_mail_extraction`, `mail_extract` prompt; see [docs/EXTRACTION.md](docs/EXTRACTION.md)).
 - **First-class slash commands & skills**: Ships native MCP prompts, `.claude/commands/` for Claude Code, and `.agents/skills/` for Codex and Antigravity.
 
 ---

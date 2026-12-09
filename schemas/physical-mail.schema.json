@@ -127,6 +127,17 @@
       "$ref": "#/$defs/StorageConfig",
       "description": "Optional storage destination metadata where this item is archived."
     },
+    "extraction": {
+      "anyOf": [
+        {
+          "$ref": "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas/mail-extraction.schema.json"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Optional downstream MailExtraction record (omitted when absent)."
+    },
     "first_seen_at": {
       "type": [
         "string",

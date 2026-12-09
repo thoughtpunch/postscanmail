@@ -1,4 +1,4 @@
-"""JSON Schema (Draft 2020-12) representations of physical mail, addresses, and archive entities."""
+"""JSON Schema (Draft 2020-12) representations of physical mail, addresses, extractions, and archive entities."""
 
 from __future__ import annotations
 
@@ -7,10 +7,66 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
 from .storage import SUPPORTED_ENGINES
 
 SCHEMA_DRAFT = "https://json-schema.org/draft/2020-12/schema"
 SCHEMA_BASE_ID = "https://raw.githubusercontent.com/thoughtpunch/postscanmail/main/schemas"
+ALT_SCHEMA_BASE_ID = "https://raw.githubusercontent.com/thoughtpunch/postscanmail-mcp/main/schemas"
+
+DMM_PROCESSING_CATEGORIES = ("letter", "flat", "machinable_parcel", "nonstandard_parcel")
+DMM_SERVICE_CLASSES = (
+    "priority_mail_express",
+    "priority_mail",
+    "first_class_mail",
+    "periodicals",
+    "usps_marketing_mail",
+    "parcel_select",
+    "bound_printed_matter",
+    "media_mail",
+    "library_mail",
+    "usps_ground_advantage",
+)
+DMM_PACKAGING = ("envelope", "window_envelope", "flat_envelope", "postcard", "box", "tube", "wrapper")
+DMM_POSTAGE_PAYMENTS = ("stamp", "meter", "permit_imprint", "pc_postage", "business_reply", "penalty_mail")
+DMM_EXTRA_SERVICES = (
+    "certified_mail",
+    "registered_mail",
+    "insured_mail",
+    "return_receipt",
+    "signature_confirmation",
+    "restricted_delivery",
+    "adult_signature",
+)
+DMM_ENDORSEMENTS = (
+    "return_service_requested",
+    "address_service_requested",
+    "forwarding_service_requested",
+    "change_service_requested",
+    "electronic_service_requested",
+    "temp_return_service_requested",
+)
+JSCONTACT_COMPONENT_KINDS = (
+    "apartment",
+    "block",
+    "building",
+    "country",
+    "direction",
+    "district",
+    "floor",
+    "landmark",
+    "locality",
+    "name",
+    "number",
+    "postOfficeBox",
+    "postcode",
+    "region",
+    "room",
+    "separator",
+    "subdistrict",
+)
 
 MAILING_ADDRESS_SCHEMA: dict[str, Any] = {
     "$schema": SCHEMA_DRAFT,
@@ -29,6 +85,220 @@ MAILING_ADDRESS_SCHEMA: dict[str, Any] = {
         "state": {"type": ["string", "null"], "description": "State, province, or region."},
         "postal_code": {"type": ["string", "null"], "description": "ZIP or postal code."},
         "country": {"type": ["string", "null"], "description": "Optional ISO country name or code."},
+    },
+}
+
+POSTAL_ADDRESS_SCHEMA: dict[str, Any] = {
+    "$schema": SCHEMA_DRAFT,
+    "$id": f"{SCHEMA_BASE_ID}/postal-address.schema.json",
+    "title": "PostalAddress",
+    "description": "RFC 9553/9982 (JSContact 2.0) postal address with optional sibling USPS Publication 28 structured fields (distinguishing PMB from PO BOX).",
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["jscontact"],
+    "properties": {
+        "jscontact": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["@type", "full"],
+            "properties": {
+                "@type": {"const": "Address"},
+                "countryCode": {
+                    "type": ["string", "null"],
+                    "pattern": "^[A-Z]{2}$",
+                    "description": "ISO 3166-1 alpha-2 country code.",
+                },
+                "full": {"type": "string", "minLength": 1, "maxLength": 512},
+                "components": {
+                    "type": "array",
+                    "maxItems": 32,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["kind", "value"],
+                        "properties": {
+                            "kind": {"type": "string", "enum": list(JSCONTACT_COMPONENT_KINDS)},
+                            "value": {"type": "string", "minLength": 1, "maxLength": 128},
+                        },
+                    },
+                },
+            },
+        },
+        "usps_pub28": {
+            "type": ["object", "null"],
+            "additionalProperties": False,
+            "description": "Optional USPS Publication 28 structured components for US addresses (sibling wrapper preserving strict JSContact conformance).",
+            "properties": {
+                "recipient": {"type": ["string", "null"], "maxLength": 200},
+                "firm": {"type": ["string", "null"], "maxLength": 200},
+                "attention": {"type": ["string", "null"], "maxLength": 200},
+                "primary_number": {"type": ["string", "null"], "maxLength": 32},
+                "predirectional": {"type": ["string", "null"], "maxLength": 8},
+                "street_name": {"type": ["string", "null"], "maxLength": 128},
+                "street_suffix": {"type": ["string", "null"], "maxLength": 16},
+                "postdirectional": {"type": ["string", "null"], "maxLength": 8},
+                "secondary_unit_designator": {"type": ["string", "null"], "maxLength": 16},
+                "secondary_unit_number": {"type": ["string", "null"], "maxLength": 32},
+                "pmb": {"type": ["string", "null"], "maxLength": 32, "description": "Private Mailbox identifier (distinct from PO BOX)."},
+                "po_box": {"type": ["string", "null"], "maxLength": 32, "description": "USPS PO Box number (never used for PMB)."},
+                "city": {"type": ["string", "null"], "maxLength": 100},
+                "state": {"type": ["string", "null"], "pattern": "^[A-Z]{2}$"},
+                "zip5": {"type": ["string", "null"], "pattern": "^[0-9]{5}$"},
+                "zip4": {"type": ["string", "null"], "pattern": "^[0-9]{4}$"},
+                "urbanization": {"type": ["string", "null"], "maxLength": 100},
+            },
+        },
+    },
+}
+
+_PARTY_DEF: dict[str, Any] = {
+    "type": ["object", "null"],
+    "additionalProperties": False,
+    "properties": {
+        "name": {"type": ["string", "null"], "maxLength": 200},
+        "organization": {"type": ["string", "null"], "maxLength": 200},
+        "address": {
+            "anyOf": [
+                {"$ref": f"{SCHEMA_BASE_ID}/postal-address.schema.json"},
+                {"type": "null"},
+            ],
+        },
+    },
+}
+
+MAIL_EXTRACTION_SCHEMA: dict[str, Any] = {
+    "$schema": SCHEMA_DRAFT,
+    "$id": f"{SCHEMA_BASE_ID}/mail-extraction.schema.json",
+    "title": "MailExtraction",
+    "description": "Four-layer downstream extraction (observed, normalized, resolved, document) with USPS DMM enums and top-level plus per-field provenance.",
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["schema_version", "mail_id", "observed", "normalized", "resolved", "document", "provenance", "field_provenance"],
+    "properties": {
+        "schema_version": {"const": "1.0"},
+        "mail_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,100}$"},
+        "observed": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "sender_raw": {"type": ["string", "null"], "maxLength": 512},
+                "recipient_raw": {"type": ["string", "null"], "maxLength": 512},
+                "envelope_text": {"type": ["string", "null"], "maxLength": 4096},
+                "letter_date_raw": {"type": ["string", "null"], "maxLength": 128},
+            },
+        },
+        "normalized": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["parties", "postal"],
+            "properties": {
+                "parties": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "sender": {"$ref": "#/$defs/MailParty"},
+                        "recipient": {"$ref": "#/$defs/MailParty"},
+                    },
+                },
+                "postal": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "properties": {
+                        "processing_category": {"type": ["string", "null"], "enum": [*DMM_PROCESSING_CATEGORIES, None]},
+                        "service_class": {"type": ["string", "null"], "enum": [*DMM_SERVICE_CLASSES, None]},
+                        "packaging": {"type": ["string", "null"], "enum": [*DMM_PACKAGING, None]},
+                        "postage_payment": {"type": ["string", "null"], "enum": [*DMM_POSTAGE_PAYMENTS, None]},
+                        "extra_services": {
+                            "type": "array",
+                            "maxItems": 10,
+                            "uniqueItems": True,
+                            "items": {"type": "string", "enum": list(DMM_EXTRA_SERVICES)},
+                        },
+                        "endorsements": {
+                            "type": "array",
+                            "maxItems": 10,
+                            "uniqueItems": True,
+                            "items": {"type": "string", "enum": list(DMM_ENDORSEMENTS)},
+                        },
+                        "postmark_date": {"type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+                        "tracking_numbers": {
+                            "type": "array",
+                            "maxItems": 10,
+                            "items": {"type": "string", "minLength": 4, "maxLength": 64},
+                        },
+                    },
+                },
+            },
+        },
+        "resolved": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "sender_id": {"type": ["string", "null"], "maxLength": 100},
+                "sender_name": {"type": ["string", "null"], "maxLength": 200},
+                "match_score": {"type": ["number", "null"], "minimum": 0.0, "maximum": 1.0},
+                "alias_source": {"type": ["string", "null"], "maxLength": 100},
+            },
+        },
+        "document": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {
+                "document_type": {"type": ["string", "null"], "maxLength": 100},
+                "printed_date": {"type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+                "due_dates": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+                },
+                "amounts": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["amount", "currency"],
+                        "properties": {
+                            "label": {"type": ["string", "null"], "maxLength": 100},
+                            "amount": {"type": "string", "pattern": "^-?[0-9]+(?:\\.[0-9]{1,2})?$"},
+                            "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                        },
+                    },
+                },
+                "summary": {"type": ["string", "null"], "maxLength": 1000},
+            },
+        },
+        "provenance": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["ingested_at", "method", "source_revision", "normalizer_version"],
+            "properties": {
+                "ingested_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T.+Z$"},
+                "method": {"type": "string", "enum": ["deterministic", "llm", "mcp_agent", "user"]},
+                "source_revision": {"type": "string", "minLength": 1, "maxLength": 128},
+                "normalizer_version": {"type": "string", "minLength": 1, "maxLength": 64},
+                "reported_model": {"type": ["string", "null"], "maxLength": 128},
+            },
+        },
+        "field_provenance": {
+            "type": "object",
+            "additionalProperties": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["source", "confidence"],
+                "properties": {
+                    "source": {
+                        "type": "string",
+                        "enum": ["postscanmail_api", "cover_ocr", "pdf_text", "deterministic", "alias_table", "llm", "mcp_agent", "user"],
+                    },
+                    "evidence_ref": {"type": ["string", "null"], "maxLength": 128},
+                    "confidence": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                },
+            },
+        },
+    },
+    "$defs": {
+        "MailParty": _PARTY_DEF,
     },
 }
 
@@ -133,6 +403,13 @@ PHYSICAL_MAIL_SCHEMA: dict[str, Any] = {
         "storage": {
             "$ref": "#/$defs/StorageConfig",
             "description": "Optional storage destination metadata where this item is archived.",
+        },
+        "extraction": {
+            "anyOf": [
+                {"$ref": f"{SCHEMA_BASE_ID}/mail-extraction.schema.json"},
+                {"type": "null"},
+            ],
+            "description": "Optional downstream MailExtraction record (omitted when absent).",
         },
         "first_seen_at": {"type": ["string", "null"]},
         "updated_at": {"type": ["string", "null"]},
@@ -247,11 +524,40 @@ AUTOMATION_RULE_SCHEMA: dict[str, Any] = {
 SCHEMAS: dict[str, dict[str, Any]] = {
     "physical-mail": PHYSICAL_MAIL_SCHEMA,
     "mailing-address": MAILING_ADDRESS_SCHEMA,
+    "postal-address": POSTAL_ADDRESS_SCHEMA,
+    "mail-extraction": MAIL_EXTRACTION_SCHEMA,
     "mail-passage": MAIL_PASSAGE_SCHEMA,
     "mail-audit": MAIL_AUDIT_SCHEMA,
     "storage-config": STORAGE_CONFIG_SCHEMA,
     "automation-rule": AUTOMATION_RULE_SCHEMA,
 }
+
+
+def schema_registry() -> Registry:
+    """Offline referencing.Registry mapping every in-repo schema (canonical + alternate $id URIs)."""
+    pairs: list[tuple[str, Resource]] = []
+    for name, schema in SCHEMAS.items():
+        res = Resource.from_contents(schema)
+        pairs.append((schema["$id"], res))
+        pairs.append((f"{ALT_SCHEMA_BASE_ID}/{name}.schema.json", res))
+    bundle = bundle_schema()
+    bundle_res = Resource.from_contents(bundle)
+    pairs.append((bundle["$id"], bundle_res))
+    pairs.append((f"{ALT_SCHEMA_BASE_ID}/postscanmail.schema.json", bundle_res))
+    return Registry().with_resources(pairs)
+
+
+def validate_schema(name: str, instance: Any) -> None:
+    """Strictly validate instance against Draft 2020-12 schema offline; raise ValueError with safe paths."""
+    schema = get_schema(name)
+    validator = Draft202012Validator(schema, registry=schema_registry())
+    errors = sorted(validator.iter_errors(instance), key=lambda e: list(e.absolute_path))
+    if errors:
+        parts = []
+        for err in errors[:5]:
+            loc = ".".join(str(p) for p in err.absolute_path) or "$"
+            parts.append(f"{loc}: {err.message}")
+        raise ValueError(f"Schema validation failed for {name}: " + "; ".join(parts))
 
 
 def bundle_schema() -> dict[str, Any]:
@@ -267,7 +573,7 @@ def bundle_schema() -> dict[str, Any]:
         "$schema": SCHEMA_DRAFT,
         "$id": f"{SCHEMA_BASE_ID}/postscanmail.schema.json",
         "title": "PostScanMailSchemaBundle",
-        "description": "Complete JSON Schema definitions for PostScan Mail physical mail, addresses, passages, audits, automation rules, and storage destinations.",
+        "description": "Complete JSON Schema definitions for PostScan Mail physical mail, addresses, extractions, passages, audits, automation rules, and storage destinations.",
         "$defs": defs,
     }
 
@@ -308,7 +614,11 @@ def export_schemas(dest_dir: Path) -> list[Path]:
     return written
 
 
-def mail_item_document(row: sqlite3.Row | dict[str, Any], storage_info: dict[str, Any] | None = None) -> dict[str, Any]:
+def mail_item_document(
+    row: sqlite3.Row | dict[str, Any],
+    storage_info: dict[str, Any] | None = None,
+    extraction: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Project a local Store item row into a PhysicalMailItem JSON Schema-conformant document."""
     d = dict(row)
     raw_summary = d.get("ai_summary")
@@ -351,4 +661,6 @@ def mail_item_document(row: sqlite3.Row | dict[str, Any], storage_info: dict[str
     }
     if storage_info is not None:
         doc["storage"] = storage_info
+    if extraction is not None:
+        doc["extraction"] = extraction
     return doc

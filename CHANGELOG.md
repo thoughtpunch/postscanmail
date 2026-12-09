@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Standards-Based Address & BYOM Extraction (`normalize.py`, `extract.py`, `docs/EXTRACTION.md`)**:
+  - Added Draft 2020-12 `PostalAddress` (strict RFC 9553 / RFC 9982 JSContact 2.0 `Address` + sibling USPS Publication 28 object distinguishing `pmb` from `po_box`) and `MailExtraction` (orthogonal USPS DMM enums, 4-layer `observed`/`normalized`/`resolved`/`document`, top-level `provenance` + per-field `field_provenance`) schemas with offline `referencing.Registry` validation (`schemas/postal-address.schema.json`, `schemas/mail-extraction.schema.json`).
+  - Added zero-model rule-based USPS Pub 28 normalizer, strict RFC 3339 date parser, exact `{amount, currency}` normalizer, and `<data_dir>/senders.json` canonical sender resolver with optional `[extract]` extras (`rapidfuzz`, `dateparser`).
+  - Added universal MCP-native BYOM tools (`save_mail_extraction`, `get_mail_extraction`), prompt `mail_extract`, `/mail-extract` command, and structured `list_mail` filters (`canonical_sender`, `document_type`, `printed_after`, `printed_before`) — MCP server now exposes 27 tools, 7 resources, and 5 prompts.
+  - Added `psm extract` defaulting to offline `--mode deterministic` plus opt-in OpenAI-compatible HTTP BYOM (`--mode llm`, optional `--vision`) over hardened `httpx` (`trust_env=False`, `follow_redirects=False`, literal loopback + `PSM_LLM_INSECURE_HOSTS` allowlist, streamed 2 MiB response cap, sanitized errors).
+  - Stored extractions durably at `<data_dir>/extractions/<mail_id>.json` (immune to `mail/` folder moves), indexed into SQLite `extractions` + `items_fts`, rebuilt by locked `psm reindex`, and mirrored to remote storage backends (`ftp`, `webdav`, `s3`).
+  - Hardened `load_dotenv()` (Python + TypeScript) to an explicit key allowlist rejecting URL/proxy/CA/insecure-host overrides and refusing any dotenv resolving inside `data_dir`, and switched atomic temp files to hidden `.tmp-*` prefixes.
+
 - **5-Destination Configurable Storage (`storage.py`, `MAIL_STORAGE_PATH`)**:
   - Supports `local`/`file://`, `mnt://` (mount-verified NAS/SMB/NFS/external volumes), `ftp://`/`ftps://` (stdlib `ftplib`), `webdav://`/`webdavs://` (Nextcloud/Synology over `httpx`), and `s3://` (AWS S3/R2/MinIO/B2 via optional `boto3`).
   - CLI commands: `psm storage info`, `psm storage check`, `psm storage push`.
