@@ -161,9 +161,33 @@ class CliTests(unittest.TestCase):
             self.assertIn("started", self.run_cli("schedule", "run").output)
 
     def test_storage_and_schema_commands(self):
+        ver = CliRunner().invoke(cli.main, ["--version"])
+        self.assertEqual(ver.exit_code, 0)
+        self.assertIn("psm, version", ver.output)
+
         self.assertIn('"engine": "local"', self.run_cli("storage", "info").output)
         self.assertIn('"verified": true', self.run_cli("storage", "check").output)
         self.assertIn('"items": 0', self.run_cli("storage", "push").output)
+        self.assertNotEqual(self.run_cli("storage", "init-mount").exit_code, 0)
+
+        vol = self.data / "nas"
+        vol.mkdir()
+        mnt_target = vol / "archive"
+        s_mnt = Settings(
+            api_key="k1",
+            base_url="https://api.postscanmail.com/api/account-docs/v2",
+            data_dir=mnt_target,
+            storage_engine="mnt",
+            storage_path=f"mnt://{mnt_target}",
+        )
+        with (
+            mock.patch.object(cli, "settings", return_value=s_mnt),
+            mock.patch.object(Path, "is_mount", lambda p: p == vol.resolve()),
+        ):
+            r_init = CliRunner().invoke(cli.main, ["storage", "init-mount"])
+        self.assertEqual(r_init.exit_code, 0, r_init.output)
+        self.assertIn('"verified": true', r_init.output)
+        self.assertIn('"volume_id"', r_init.output)
 
         self.assertIn("PhysicalMailItem", self.run_cli("schema", "list").output)
         self.assertIn('"name": "physical-mail"', self.run_cli("--json", "schema", "list").output)

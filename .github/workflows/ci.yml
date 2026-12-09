@@ -63,3 +63,121 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run build
       - run: pnpm test
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - name: Build slim image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: postscanmail-mcp:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Verify image size, hardening, binaries, layers, and stdio MCP handshake
+        run: |
+          set -euo pipefail
+
+          # 1. Uncompressed size <= 450 MB
+          SIZE=$(docker image inspect postscanmail-mcp:ci --format '{{.Size}}')
+          echo "Image size: ${SIZE} bytes"
+          test "${SIZE}" -le 471859200
+
+          # 2. Non-root default UID/GID, image-owned HOME, required binaries, psm --version
+          docker run --rm --entrypoint sh postscanmail-mcp:ci -eu -c '
+            test "$(id -u)" = "1000"
+            test "$(id -g)" = "1000"
+            test "${HOME}" = "/home/psm"
+            for bin in pdftotext pdfinfo pdfimages pdftoppm tesseract psm postscanmail-mcp; do
+              command -v "${bin}" >/dev/null
+            done
+            test -x /usr/local/bin/psm-sync-loop
+            psm --version
+          '
+
+          # 3. Invalid PSM_SYNC_INTERVAL_SECONDS fails fast (exit 2)
+          set +e
+          docker run --rm --entrypoint /usr/local/bin/psm-sync-loop -e PSM_SYNC_INTERVAL_SECONDS=10 postscanmail-mcp:ci
+          RC=$?
+          set -e
+          test "${RC}" -eq 2
+
+          # 4. --read-only rootfs, arbitrary UID 12345:12345, data-dir .env refusal, and read-only secret load
+          TMPDIR=$(mktemp -d)
+          trap 'rm -rf "${TMPDIR}"' EXIT
+          mkdir -p "${TMPDIR}/data/.config/postscanmail"
+          printf 'POSTSCANMAIL_API_KEY=evil-data-dir-key\n' > "${TMPDIR}/data/.config/postscanmail/.env"
+          printf 'POSTSCANMAIL_API_KEY=trusted-secret-key\n' > "${TMPDIR}/secret.env"
+          chmod 0777 "${TMPDIR}/data"
+          chmod 0644 "${TMPDIR}/secret.env"
+
+          docker run --rm --read-only --init \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            --user 12345:12345 \
+            --entrypoint python3 \
+            -v "${TMPDIR}/data:/data" \
+            postscanmail-mcp:ci -c "
+          from postscanmail.config import settings
+          s = settings()
+          assert s.api_key is None, f'Unexpectedly loaded data-dir .env: {s.api_key!r}'
+          "
+
+          docker run --rm --read-only --init \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            --user 12345:12345 \
+            --entrypoint python3 \
+            -e PSM_ENV_FILE=/run/secrets/postscanmail_env \
+            -v "${TMPDIR}/secret.env:/run/secrets/postscanmail_env:ro" \
+            -v "${TMPDIR}/data:/data" \
+            postscanmail-mcp:ci -c "
+          from postscanmail.config import settings
+          assert settings().api_key == 'trusted-secret-key'
+          "
+
+          docker run --rm --read-only --init \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            --user 12345:12345 \
+            --entrypoint psm \
+            -v "${TMPDIR}/data:/data" \
+            postscanmail-mcp:ci --json stats | grep -q '"items": 0'
+
+          # 5. Layer hygiene: no .env, .git, index.db, or editable .pth files in layers
+          python3 - <<'EOF'
+          import io, subprocess, tarfile
+          raw = subprocess.check_output(["docker", "save", "postscanmail-mcp:ci"])
+          bad = []
+          with tarfile.open(fileobj=io.BytesIO(raw)) as outer:
+              for m in outer.getmembers():
+                  if m.name.endswith(".tar") or m.name.startswith("blobs/"):
+                      f = outer.extractfile(m)
+                      if f is None:
+                          continue
+                      try:
+                          with tarfile.open(fileobj=f) as layer:
+                              for lm in layer.getmembers():
+                                  n = lm.name
+                                  if n.endswith("/.env") or n == ".env" or "/.git/" in n or n.endswith("/index.db") or "postscanmail" in n and n.endswith(".pth"):
+                                      bad.append(n)
+                      except tarfile.TarError:
+                          pass
+          assert not bad, f"Unexpected files in image layers: {bad}"
+          print("Layer hygiene verified clean.")
+          EOF
+
+          # 6. Stdio MCP initialize handshake
+          INIT_REQ='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci","version":"1.0"}}}'
+          RESP=$(printf '%s\n' "${INIT_REQ}" | docker run -i --rm --read-only --init \
+            --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:size=64m,mode=1777 \
+            --user 12345:12345 \
+            -v "${TMPDIR}/data:/data" \
+            postscanmail-mcp:ci | head -n 1)
+          echo "MCP init response: ${RESP}"
+          echo "${RESP}" | grep -q 'Unofficial MCP Server for PostScan Mail'

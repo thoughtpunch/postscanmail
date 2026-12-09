@@ -3,6 +3,9 @@
  * MCP server (stdio) exposing the PostScan Mail Virtual Mailbox API as tools.
  * Register with: claude mcp add postscanmail -e PSM_API_KEY=... -- node /path/to/dist/mcp.js
  */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
@@ -10,7 +13,9 @@ import { loadDotenv, PostScanMailClient, PostScanMailError, redactItemUrls } fro
 
 loadDotenv();
 
-const server = new McpServer({ name: "postscanmail", version: "0.2.0" });
+const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "package.json");
+const pkgVersion: string = JSON.parse(fs.readFileSync(pkgPath, "utf8")).version ?? "0.0.0";
+const server = new McpServer({ name: "postscanmail", version: pkgVersion });
 
 let _client: PostScanMailClient | undefined;
 const client = () => (_client ??= new PostScanMailClient());

@@ -83,12 +83,35 @@ class Passage:
     rank: float
 
 
+def resolve_media_path(data_dir: Path, raw_path: str | None, *, rel_dir: str | None = None) -> Path | None:
+    """Resolve a stored relative or legacy absolute media path strictly within data_dir."""
+    if not raw_path:
+        return None
+    root = data_dir.resolve()
+    p = Path(raw_path)
+    candidates: list[Path] = []
+    if not p.is_absolute():
+        candidates.append((root / p).resolve())
+    else:
+        candidates.append(p.resolve())
+        if rel_dir:
+            candidates.append((root / rel_dir / p.name).resolve())
+    for cand in candidates:
+        if cand.is_relative_to(root) and cand.is_file():
+            return cand
+    return None
+
+
 class Store:
-    def __init__(self, db_path: Path):
+    def __init__(self, db_path: Path, data_dir: Path | None = None):
         db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.data_dir = (data_dir or db_path.parent).resolve()
         self.db = sqlite3.connect(db_path)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+
+    def media_path(self, row: sqlite3.Row, col: str) -> Path | None:
+        return resolve_media_path(self.data_dir, row[col], rel_dir=row["dir"])
 
     def close(self) -> None:
         self.db.close()
@@ -171,8 +194,8 @@ class Store:
         if row is None:
             return
         if body is None and row["text_path"]:
-            p = Path(row["text_path"])
-            body = p.read_text(errors="replace") if p.is_file() else ""
+            p = self.media_path(row, "text_path")
+            body = p.read_text(errors="replace") if p is not None else ""
         summary = " ".join(json.loads(row["ai_summary"] or "[]"))
         ext = self.db.execute(
             "SELECT canonical_sender, document_type FROM extractions WHERE mail_id=?", (str(mail_id),)
@@ -288,7 +311,10 @@ class Store:
         row = self.get(mail_id)
         if row is None or not row["text_path"]:
             return None
-        pages = Path(row["text_path"]).read_text(errors="replace").split("\f")
+        p = self.media_path(row, "text_path")
+        if p is None:
+            return None
+        pages = p.read_text(errors="replace").split("\f")
         return pages[page - 1] if 1 <= page <= len(pages) else None
 
     def stats(self) -> dict[str, Any]:

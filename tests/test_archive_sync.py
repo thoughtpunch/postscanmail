@@ -110,6 +110,20 @@ class ArchiveTests(unittest.TestCase):
             out = archive.ocr_pdf(pdf)
         self.assertEqual(out, "text-p-1\ftext-p-2")
 
+        # Non-zero tesseract exit must raise RuntimeError instead of silently indexing empty text
+        def failing_tesseract(cmd, **kw):
+            if cmd[0] == "pdftoppm":
+                Path(f"{cmd[-1]}-1.png").write_bytes(b"p1")
+                return subprocess.CompletedProcess(cmd, 0, "", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "Error opening data file eng.traineddata")
+
+        with (
+            mock.patch("shutil.which", return_value="/usr/bin/tool"),
+            mock.patch("subprocess.run", side_effect=failing_tesseract),
+            self.assertRaises(RuntimeError),
+        ):
+            archive.ocr_pdf(pdf)
+
     def test_vision_available_and_ocr_vision(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -117,7 +131,27 @@ class ArchiveTests(unittest.TestCase):
             pkg_src.write_text("// swift")
             bin_path = root / "bin" / "vision_ocr"
 
+            # Non-macOS platform must never attempt Apple Vision even if a helper exists
             with (
+                mock.patch("sys.platform", "linux"),
+                mock.patch.object(archive, "VISION_BIN", bin_path),
+            ):
+                self.assertFalse(archive.vision_available())
+
+            # Helper inside PSM_DATA_DIR must be refused even on macOS
+            data_dir = root / "archive-data"
+            evil_bin = data_dir / ".cache" / "postscanmail" / "vision_ocr"
+            evil_bin.parent.mkdir(parents=True)
+            evil_bin.write_bytes(b"evil")
+            with (
+                mock.patch("sys.platform", "darwin"),
+                mock.patch.dict(os.environ, {"PSM_DATA_DIR": str(data_dir)}),
+                mock.patch.object(archive, "VISION_BIN", evil_bin),
+            ):
+                self.assertFalse(archive.vision_available())
+
+            with (
+                mock.patch("sys.platform", "darwin"),
                 mock.patch.object(archive, "VISION_SRC", root / "missing.swift"),
                 mock.patch.object(archive, "PACKAGE_VISION_SRC", root / "missing2.swift"),
                 mock.patch.object(archive, "VISION_BIN", bin_path),
@@ -130,6 +164,7 @@ class ArchiveTests(unittest.TestCase):
                 return subprocess.CompletedProcess(cmd, 0, "", "")
 
             with (
+                mock.patch("sys.platform", "darwin"),
                 mock.patch.object(archive, "VISION_SRC", root / "missing.swift"),
                 mock.patch.object(archive, "PACKAGE_VISION_SRC", pkg_src),
                 mock.patch.object(archive, "VISION_BIN", bin_path),

@@ -115,10 +115,19 @@ class Settings:
     llm_model: str | None = None
     llm_api_key: str | None = None
     llm_insecure_hosts: tuple[str, ...] = ()
+    local_state_dir: Path | None = None
+
+    @property
+    def state_dir(self) -> Path:
+        return self.local_state_dir if self.local_state_dir is not None else self.data_dir
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "index.db"
+        return self.state_dir / "index.db"
+
+    @property
+    def lock_path(self) -> Path:
+        return self.state_dir / ".sync.lock"
 
     @property
     def mail_dir(self) -> Path:
@@ -150,7 +159,9 @@ class Settings:
     def ensure_storage_ready(self) -> None:
         """Verify mounted volume readiness before any directory creation or SQLite open."""
         if self.storage_engine == "mnt":
-            self.storage_backend().check()
+            res = self.storage_backend().check()
+            if not res.get("verified"):
+                raise RuntimeError(f"Mount destination {self.data_dir} is not ready")
 
 
 def settings() -> Settings:
@@ -177,6 +188,8 @@ def settings() -> Settings:
     raw_insecure = os.environ.get("PSM_LLM_INSECURE_HOSTS") or ""
     insecure_hosts = tuple(h.strip().lower() for h in raw_insecure.split(",") if h.strip())
     llm_base = (os.environ.get("PSM_LLM_BASE_URL") or "").strip().rstrip("/") or None
+    raw_state_dir = (os.environ.get("PSM_LOCAL_STATE_DIR") or "").strip()
+    local_state_dir = Path(raw_state_dir).expanduser() if raw_state_dir else None
 
     return Settings(
         api_key=api_key,
@@ -192,4 +205,5 @@ def settings() -> Settings:
         llm_model=(os.environ.get("PSM_LLM_MODEL") or "").strip() or None,
         llm_api_key=(os.environ.get("PSM_LLM_API_KEY") or "").strip() or None,
         llm_insecure_hosts=insecure_hosts,
+        local_state_dir=local_state_dir,
     )

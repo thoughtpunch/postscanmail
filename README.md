@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/header.png" alt="postscanmail — Physical mail to local OCR archive, CLI, and MCP server" width="100%" />
+  <img src="assets/header.png" alt="postscanmail-mcp — Unofficial open-source physical mail to local OCR archive, CLI, and MCP server" width="100%" />
 </p>
 
 <p align="center">
@@ -10,7 +10,7 @@
   <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/thoughtpunch/postscanmail/ci.yml?label=CI" alt="CI" /></a>
 </p>
 
-# postscanmail
+# postscanmail-mcp *(Unofficial)*
 
 > [!IMPORTANT]
 > **Unofficial & Unaffiliated — Trademark Notice**
@@ -67,6 +67,41 @@ psm sync                        # download scans, OCR, organize folders, build F
 psm stats                       # inspect archive counts and date range
 ```
 
+### PyPI (`uvx` / `pip`)
+
+Run without cloning or install globally from PyPI (`postscanmail-mcp`):
+
+```sh
+# Install poppler + tesseract for PDF rendering and OCR fallback
+brew install poppler tesseract          # macOS
+# sudo apt-get install poppler-utils tesseract-ocr   # Debian/Ubuntu
+
+# Run on demand with uvx (or install globally with `uv tool install postscanmail-mcp`)
+uvx --from postscanmail-mcp psm --version
+uvx --from postscanmail-mcp psm sync
+
+# Optional extras: fuzzy sender/date extraction ([extract]) and S3/R2/MinIO ([s3])
+uv tool install 'postscanmail-mcp[extract,s3]'
+```
+
+> **Upgrading from an older local install of `postscanmail`?** Remove the previous package name before installing `postscanmail-mcp`: `uv tool uninstall postscanmail && uv tool install postscanmail-mcp` (and run `psm schedule install` if you moved your checkout). Note that `uvx postscanmail-mcp` runs the Python MCP server from PyPI, while the experimental TypeScript package under `ts/` (`@thoughtpunch/postscanmail-mcp`) is private and local-only.
+
+### Docker (Optional — Linux, NAS & Homelab)
+
+Multi-arch (`linux/amd64`, `linux/arm64`) slim image with `poppler-utils` and `tesseract-ocr`, non-root `psm` (`1000:1000`), `--read-only` rootfs compatible, and zero bundled LLM weights. See [docs/DOCKER.md](docs/DOCKER.md) and [compose.yaml](compose.yaml):
+
+```sh
+docker run --rm --read-only --init \
+  --cap-drop ALL --security-opt no-new-privileges:true \
+  --tmpfs /tmp:size=256m,mode=1777 \
+  --user "$(id -u):$(id -g)" \
+  --entrypoint psm \
+  -e PSM_ENV_FILE=/run/secrets/postscanmail_env \
+  -v "$(pwd)/postscanmail.env:/run/secrets/postscanmail_env:ro" \
+  -v "$(pwd)/data:/data" \
+  ghcr.io/thoughtpunch/postscanmail-mcp:0.3.0 sync
+```
+
 ### From Source (`uv`)
 
 ```sh
@@ -92,6 +127,7 @@ uv tool install --editable .
 - `POSTSCANMAIL_API_KEY` (or `PSM_API_KEY`): API key from the PostScan Mail Developer API dashboard.
 - `MAIL_STORAGE_PATH` (and optional `MAIL_STORAGE_ENGINE`): Archive destination — supports `local`/`file://`, `mnt://` (mounted NAS/external volumes), `ftp://`/`ftps://`, `webdav://`/`webdavs://`, and `s3://` (see [docs/STORAGE.md](docs/STORAGE.md)).
 - `PSM_DATA_DIR`: Local archive / cache directory (defaults to `~/Documents/postscanmail` for local mode, or `~/.cache/postscanmail` for remote storage backends).
+- `PSM_LOCAL_STATE_DIR`: Optional local POSIX directory for `index.db` and `.sync.lock` when archiving mail folders onto an SMB/NFS `mnt://` share.
 - `PSM_OCR_ENGINE`: Override automatic OCR selection (`vision` or `tesseract`).
 
 ---
@@ -107,6 +143,16 @@ claude mcp add --scope user postscanmail -- /opt/homebrew/bin/postscanmail-mcp
 codex mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
 agy mcp add postscanmail -- /opt/homebrew/bin/postscanmail-mcp
 ```
+
+If installed via **PyPI (`uvx`)**, clients can launch the server directly without cloning:
+
+```sh
+claude mcp add --scope user postscanmail -- uvx postscanmail-mcp
+codex mcp add postscanmail -- uvx postscanmail-mcp
+agy mcp add postscanmail -- uvx postscanmail-mcp
+```
+
+If running via **Docker**, see [examples/mcp/docker-mcp.json](examples/mcp/docker-mcp.json) and [docs/DOCKER.md](docs/DOCKER.md).
 
 If running from a **source checkout (`uv`)**:
 
@@ -152,11 +198,11 @@ Ready-to-copy configs for all clients live in [examples/mcp/](examples/mcp/), an
 
 | Category | Capabilities |
 | --- | --- |
-| **Offline Retrieval, Storage & Schemas (14 read-only tools)** | `search_passages`, `search_mail`, `read_mail`, `read_mail_text`, `get_mail`, `list_mail`, `recent_mail`, `view_mail_page`, `view_mail_cover`, `mail_stats`, `list_senders`, `audit_mail`, `storage_info`, `get_schema` |
-| **Archive Sync (1 tool)** | `sync_mail(ocr, limit, force)` |
+| **Offline Retrieval, Storage, Extraction & Schemas (15 read-only tools)** | `search_passages`, `search_mail`, `read_mail`, `read_mail_text`, `get_mail`, `list_mail`, `recent_mail`, `view_mail_page`, `view_mail_cover`, `mail_stats`, `list_senders`, `audit_mail`, `storage_info`, `get_schema`, `get_mail_extraction` |
+| **Local Archive Writes (2 tools)** | `sync_mail(ocr, limit, force)`, `save_mail_extraction(mail_id, extraction, overwrite)` |
 | **Remote API Actions (10 tools)** | `open_items`, `cancel_open_items`, `rescan_item`, `cancel_rescan_item`, `shred_item` *(destructive)*, `cancel_shred_items`, `discard_item` *(destructive)*, `cancel_discard_items`, `list_automation_rules`, `set_automation_rule` *(destructive)* |
 | **Resources (7)** | `psm://stats`, `psm://storage`, `psm://schemas`, `psm://schemas/{name}`, `psm://mail/{mail_id}/text`, `psm://mail/{mail_id}/meta`, `psm://mail/{mail_id}/schema-doc` |
-| **Prompts (4)** | `mail_digest`, `mail_triage`, `mail_search_qa`, `mail_audit` |
+| **Prompts (5)** | `mail_digest`, `mail_triage`, `mail_search_qa`, `mail_audit`, `mail_extract` |
 
 ---
 
@@ -199,12 +245,15 @@ uv run psm stats                         # archive counts, date range, status br
 uv run psm audit                         # scan quality, resolution bands, and held-item report
 uv run psm --json list -n 5              # machine-readable JSON for any command
 
-# Storage & JSON Schemas
+# Storage, Extraction & JSON Schemas
 uv run psm storage info                  # inspect active MAIL_STORAGE_PATH engine & destination
-uv run psm storage check                 # verify mount health, FTP/WebDAV auth, or S3 bucket
-uv run psm storage push                  # mirror archived items to remote storage backend
+uv run psm storage init-mount            # write .psm-volume-id sentinel onto a live mounted mnt:// share
+uv run psm storage check                 # verify mount health + sentinel, FTP/WebDAV auth, or S3 bucket
+uv run psm storage push                  # mirror archived items and extractions to remote storage backend
+uv run psm extract 100042                # offline deterministic JSContact 2.0 / USPS Pub 28 extraction
+uv run psm extract --all-missing         # backfill extractions across archived mail
 uv run psm schema list                   # list Draft 2020-12 JSON Schemas
-uv run psm schema show physical-mail     # print PhysicalMailItem schema (or mailing-address, bundle, ...)
+uv run psm schema show postal-address    # print PostalAddress schema (or mail-extraction, physical-mail, bundle, ...)
 uv run psm schema item 100042            # output one item as a schema-conformant JSON document
 
 # Remote PostScan Mail API actions
@@ -268,9 +317,11 @@ uv run coverage report -m
 
 | Document | Contents |
 | --- | --- |
-| [docs/MCP.md](docs/MCP.md) | Complete MCP server reference (25 tools, 7 resources, 4 prompts, client configs) |
+| [docs/MCP.md](docs/MCP.md) | Complete MCP server reference (27 tools, 7 resources, 5 prompts, client configs) |
+| [docs/EXTRACTION.md](docs/EXTRACTION.md) | Standards-based JSContact 2.0 / USPS Pub 28 address & BYOM metadata extraction |
+| [docs/DOCKER.md](docs/DOCKER.md) | Optional slim multi-arch Docker & Compose deployment (`ghcr.io/thoughtpunch/postscanmail-mcp`) |
 | [docs/STORAGE.md](docs/STORAGE.md) | Configurable storage engines (`local`, `mnt`, `ftp`, `webdav`, `s3`) via `MAIL_STORAGE_PATH` |
-| [docs/SCHEMAS.md](docs/SCHEMAS.md) | Draft 2020-12 JSON Schemas for physical mail, addresses, passages, audits, rules & storage ([schemas/](schemas/)) |
+| [docs/SCHEMAS.md](docs/SCHEMAS.md) | Draft 2020-12 JSON Schemas for physical mail, addresses, extractions, passages, audits, rules & storage ([schemas/](schemas/)) |
 | [docs/SLASH_COMMANDS.md](docs/SLASH_COMMANDS.md) | Slash commands for Claude Code, Codex, Antigravity, and MCP clients |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, Mermaid data-flow diagram, SQLite schema, and safety invariants |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Daily `launchd` ingest, scan quality audit, status lifecycle, and physical mail triage |

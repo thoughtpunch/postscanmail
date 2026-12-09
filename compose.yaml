@@ -1,0 +1,77 @@
+# Optional Docker Compose setup for postscanmail-mcp.
+# Secrets stay in a read-only file mounted via PSM_ENV_FILE (never Compose env_file),
+# preserving _DOTENV_ALLOWED_KEYS trust boundaries.
+#
+# Quick start:
+#   mkdir -p ./data
+#   cp .env.example .env && chmod 600 .env   # add POSTSCANMAIL_API_KEY=...
+#   docker compose --profile cli run --rm cli sync
+#   docker compose --profile sync up -d
+
+x-psm-common: &psm-common
+  image: ghcr.io/thoughtpunch/postscanmail-mcp:${PSM_IMAGE_TAG:-0.3.0}
+  build:
+    context: .
+    args:
+      INSTALL_EXTRAS: ${PSM_INSTALL_EXTRAS:-}
+  user: "${PUID:-1000}:${PGID:-1000}"
+  read_only: true
+  init: true
+  stop_grace_period: 60s
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  tmpfs:
+    - /tmp:size=256m,mode=1777
+  secrets:
+    - source: postscanmail_env
+      target: /run/secrets/postscanmail_env
+      mode: 0400
+  environment:
+    PSM_ENV_FILE: /run/secrets/postscanmail_env
+    PSM_DATA_DIR: /data
+    # For NAS / SMB / NFS mounts (mnt://), uncomment below so SQLite index.db and
+    # .sync.lock live on local POSIX storage instead of the network share:
+    # MAIL_STORAGE_PATH: mnt:///data
+    # PSM_LOCAL_STATE_DIR: /var/lib/psm
+    #
+    # For opt-in local BYOM extraction against Ollama on the Docker host:
+    # PSM_LLM_BASE_URL: http://host.docker.internal:11434/v1
+    # PSM_LLM_INSECURE_HOSTS: host.docker.internal
+  # Uncomment on Linux if using host.docker.internal for Ollama:
+  # extra_hosts:
+  #   - "host.docker.internal:host-gateway"
+  volumes:
+    - ${PSM_HOST_DATA_DIR:-./data}:/data
+    # Uncomment alongside PSM_LOCAL_STATE_DIR=/var/lib/psm for NAS mounts:
+    # - psm_state:/var/lib/psm
+
+services:
+  mcp:
+    <<: *psm-common
+    profiles: ["mcp"]
+    stdin_open: true
+
+  cli:
+    <<: *psm-common
+    profiles: ["cli"]
+    entrypoint: ["psm"]
+
+  sync:
+    <<: *psm-common
+    profiles: ["sync"]
+    entrypoint: ["/usr/local/bin/psm-sync-loop"]
+    restart: unless-stopped
+    environment:
+      PSM_ENV_FILE: /run/secrets/postscanmail_env
+      PSM_DATA_DIR: /data
+      PSM_SYNC_INTERVAL_SECONDS: ${PSM_SYNC_INTERVAL_SECONDS:-21600}
+      PSM_SYNC_JOBS: ${PSM_SYNC_JOBS:-4}
+
+secrets:
+  postscanmail_env:
+    file: ${PSM_SECRET_FILE:-./.env}
+
+# volumes:
+#   psm_state:

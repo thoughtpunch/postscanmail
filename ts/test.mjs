@@ -71,3 +71,13 @@ test("loadDotenv allows only allowlisted keys and blocks URL/proxy/CA overrides"
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("package metadata is qualified, private, and includes LICENSE and dist entrypoints", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("./package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.name, "@thoughtpunch/postscanmail-mcp");
+  assert.equal(pkg.private, true);
+  assert.match(pkg.description, /^Unofficial /);
+  assert.ok(pkg.files.includes("LICENSE"));
+  assert.ok(pkg.files.includes("dist"));
+  assert.ok(fs.existsSync(new URL("./LICENSE", import.meta.url)));
+});

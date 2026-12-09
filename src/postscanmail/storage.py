@@ -15,6 +15,7 @@ import os
 import posixpath
 import ssl
 import threading
+import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +26,7 @@ import httpx
 
 StorageEngine = Literal["local", "mnt", "ftp", "webdav", "s3"]
 SUPPORTED_ENGINES: tuple[StorageEngine, ...] = ("local", "mnt", "ftp", "webdav", "s3")
+MOUNT_SENTINEL = ".psm-volume-id"
 
 
 def redact_storage_uri(uri: str) -> str:
@@ -139,6 +141,10 @@ class StorageBackend(ABC):
     def sync_item_dir(self, local_dir: Path, rel_dir: str) -> list[str]:
         """Mirror an archived item's files to the destination. Returns uploaded relative file keys."""
 
+    def upload_file(self, local_path: Path, rel_path: str) -> str:
+        """Upload a single file to a relative destination key (remote backends override)."""
+        return rel_path
+
     def info(self) -> dict[str, Any]:
         return self.spec.to_dict(supports_symlinks=self.supports_symlinks)
 
@@ -169,8 +175,9 @@ class LocalStorageBackend(StorageBackend):
 class MountStorageBackend(LocalStorageBackend):
     """Mounted external volume / NAS / SMB / NFS / FUSE destination (mnt:// or MAIL_STORAGE_ENGINE=mnt).
 
-    Verifies an ancestor mount point is actually mounted before writing so a detached
-    /Volumes/<share> or /mnt/<share> never silently fills the local boot disk.
+    Verifies an ancestor mount point is mounted, a `.psm-volume-id` sentinel exists on the live
+    volume (created once via `psm storage init-mount`), and the destination is writable before any
+    write so detached NAS shares or container bind mounts never silently fill the local disk.
     """
 
     supports_symlinks = False
@@ -184,19 +191,47 @@ class MountStorageBackend(LocalStorageBackend):
                 return None
             cur = cur.parent
 
-    def check(self) -> dict[str, Any]:
+    def _require_mounted(self) -> Path:
         mount_root = self._find_mount_root()
         mounted = mount_root is not None and mount_root != Path(mount_root.anchor)
         if not mounted:
             raise RuntimeError(f"Mount destination {self.root} is not mounted on a separate volume")
-        probe = _nearest_existing(self.root)
-        writable = os.access(probe, os.W_OK)
+        return mount_root
+
+    def init_mount(self) -> dict[str, Any]:
+        """Initialize the volume sentinel `.psm-volume-id` on a live mounted share (idempotent)."""
+        self._require_mounted()
+        self.root.mkdir(parents=True, exist_ok=True)
+        sentinel = self.root / MOUNT_SENTINEL
+        if sentinel.is_symlink():
+            raise RuntimeError(f"Refusing to use symlinked mount sentinel {sentinel}")
+        if not sentinel.is_file() or not sentinel.read_text(encoding="utf-8", errors="replace").strip():
+            sentinel.write_text(f"{uuid.uuid4()}\n", encoding="utf-8")
+        return self.check()
+
+    def check(self) -> dict[str, Any]:
+        mount_root = self._require_mounted()
+        sentinel = self.root / MOUNT_SENTINEL
+        if sentinel.is_symlink() or not sentinel.is_file():
+            raise RuntimeError(
+                f"Mount sentinel {sentinel} not found; run 'psm storage init-mount' while the volume is mounted"
+            )
+        volume_id = sentinel.read_text(encoding="utf-8", errors="replace").strip()
+        if not volume_id:
+            raise RuntimeError(
+                f"Mount sentinel {sentinel} is empty; run 'psm storage init-mount' while the volume is mounted"
+            )
+        writable = os.access(self.root, os.W_OK)
+        if not writable:
+            raise RuntimeError(f"Mount destination {self.root} is not writable")
         return {
-            **self.spec.to_dict(verified=writable, supports_symlinks=False),
+            **self.spec.to_dict(verified=True, supports_symlinks=False),
             "resolved_path": str(self.root),
             "mount_point": str(mount_root),
-            "exists": self.root.exists(),
-            "writable": writable,
+            "sentinel": str(sentinel),
+            "volume_id": volume_id,
+            "exists": True,
+            "writable": True,
         }
 
 
@@ -267,6 +302,20 @@ class FtpStorageBackend(StorageBackend):
             self._close_ftp(ftp)
         return uploaded
 
+    def upload_file(self, local_path: Path, rel_path: str) -> str:
+        rel_posix = rel_path.replace("\\", "/").lstrip("/")
+        rel_dir, name = posixpath.split(rel_posix)
+        remote_dir = posixpath.join(self.base_dir, rel_dir) if rel_dir else self.base_dir
+        ftp = self._connect()
+        try:
+            self._ensure_dirs(ftp, remote_dir)
+            ftp.cwd(remote_dir)
+            with local_path.open("rb") as fh:
+                ftp.storbinary(f"STOR {name}", fh)
+        finally:
+            self._close_ftp(ftp)
+        return rel_posix
+
 
 class WebDavStorageBackend(StorageBackend):
     """WebDAV / Nextcloud / OwnCloud / Synology destination (webdav://, webdavs://, https://) over httpx."""
@@ -316,6 +365,19 @@ class WebDavStorageBackend(StorageBackend):
                     raise RuntimeError(f"WebDAV PUT failed for {path.name} (HTTP {r.status_code})")
                 uploaded.append(posixpath.join(rel_dir, path.name))
         return uploaded
+
+    def upload_file(self, local_path: Path, rel_path: str) -> str:
+        rel_posix = rel_path.replace("\\", "/").lstrip("/")
+        rel_dir, name = posixpath.split(rel_posix)
+        segments = [quote(p, safe="") for p in rel_dir.split("/") if p]
+        with self._client() as client:
+            if rel_dir:
+                self._mkcol_chain(client, rel_dir)
+            base = "/".join([self.base_url, *segments]) if segments else self.base_url
+            r = client.put(f"{base}/{quote(name, safe='')}", content=local_path.read_bytes())
+            if not (200 <= r.status_code < 300):
+                raise RuntimeError(f"WebDAV PUT failed for {name} (HTTP {r.status_code})")
+        return rel_posix
 
 
 class S3StorageBackend(StorageBackend):
@@ -375,6 +437,13 @@ class S3StorageBackend(StorageBackend):
             s3.upload_file(str(path), self.bucket, key)
             uploaded.append(key)
         return uploaded
+
+    def upload_file(self, local_path: Path, rel_path: str) -> str:
+        rel_posix = rel_path.replace("\\", "/").lstrip("/")
+        rel_dir, name = posixpath.split(rel_posix)
+        key = self._key(rel_dir, name) if rel_dir else (f"{self.prefix}/{name}" if self.prefix else name)
+        self._s3_client().upload_file(str(local_path), self.bucket, key)
+        return key
 
 
 def build_storage(spec: StorageSpec) -> StorageBackend:

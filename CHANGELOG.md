@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Added
 
+- **Qualified PyPI Packaging (`postscanmail-mcp`), Official MCP Registry Manifest & Release Automation**:
+  - Renamed Python distribution to `postscanmail-mcp` (keeping CLI `psm`, console script `postscanmail-mcp`, and import module `postscanmail` unchanged) with single-source `__version__` via `importlib.metadata`, updated MCP server title (`Unofficial MCP Server for PostScan Mail`), updated `UNOFFICIAL` hero banner (`assets/header.png`), and private qualified TypeScript package `@thoughtpunch/postscanmail-mcp` (bundling `ts/LICENSE`).
+  - Added `.github/workflows/publish.yml` for tag-triggered release publishing to **PyPI** (OIDC Trusted Publishing, zero API tokens, post-publish `uvx` + MCP stdio smoke test) and **GHCR** (`ghcr.io/thoughtpunch/postscanmail-mcp` multi-arch `linux/amd64,linux/arm64` with SPDX SBOM, SLSA provenance, and GitHub build-provenance attestation), plus optional Homebrew tap PR automation.
+  - Added `server.json` manifest (`io.github.thoughtpunch/postscanmail-mcp`) for the Official MCP Registry covering both PyPI (`uvx`) and OCI (`ghcr.io`) transports.
+- **Optional Slim Multi-Arch Docker Distribution (`Dockerfile`, `compose.yaml`, `docs/DOCKER.md`)**:
+  - Added allowlist `.dockerignore`, pinned multi-stage non-editable `Dockerfile` (`python:3.12-slim` + `poppler-utils` + `tesseract-ocr`, non-root `psm` `1000:1000`, read-only image-owned `HOME=/home/psm`, `--read-only` rootfs compatible, zero bundled LLM/VLM/CRF weights, signal-forwarding `/usr/local/bin/psm-sync-loop`, accurate OCI mixed-license labels), hardened `compose.yaml` (read-only Docker secrets via `PSM_ENV_FILE`, explicit `PUID`/`PGID`), `examples/mcp/docker-mcp.json`, Dependabot `docker` tracking, and CI `Docker image` security/size/layer/stdio-MCP smoke job.
+  - Added locked optional `[s3]` extra (`boto3>=1.35`) in `pyproject.toml` and `uv.lock`, plus `upload_file()` on FTP, WebDAV, and S3 backends for mirroring `extractions/<mail_id>.json`.
+- **Archive Portability, OCR Hardening & Sentinel-Verified NAS Mounts**:
+  - Stored `cover_path`, `pdf_path`, and `text_path` as portable relative POSIX paths in SQLite (with safe in-root legacy absolute-path fallback and normalization on `psm reindex`) so archives move seamlessly across hosts and containers.
+  - Added `.psm-volume-id` sentinel verification for `mnt://` mounts (`psm storage init-mount`), strict error raising on missing/empty/symlinked sentinels or unwritable mounts before directory creation or SQLite open, and `PSM_LOCAL_STATE_DIR` to keep `index.db` and `.sync.lock` on local POSIX storage when archiving to SMB/NFS shares.
+  - Gated Apple Vision OCR (`archive.py`) strictly on `sys.platform == "darwin"`, refused any Vision helper binary inside the archive data directory, and raised `RuntimeError` on non-zero `tesseract` exit codes instead of silently indexing empty text.
 - **Standards-Based Address & BYOM Extraction (`normalize.py`, `extract.py`, `docs/EXTRACTION.md`)**:
   - Added Draft 2020-12 `PostalAddress` (strict RFC 9553 / RFC 9982 JSContact 2.0 `Address` + sibling USPS Publication 28 object distinguishing `pmb` from `po_box`) and `MailExtraction` (orthogonal USPS DMM enums, 4-layer `observed`/`normalized`/`resolved`/`document`, top-level `provenance` + per-field `field_provenance`) schemas with offline `referencing.Registry` validation (`schemas/postal-address.schema.json`, `schemas/mail-extraction.schema.json`).
   - Added zero-model rule-based USPS Pub 28 normalizer, strict RFC 3339 date parser, exact `{amount, currency}` normalizer, and `<data_dir>/senders.json` canonical sender resolver with optional `[extract]` extras (`rapidfuzz`, `dateparser`).
@@ -88,6 +101,7 @@ Initial public open-source release of `postscanmail` — CLI, local OCR archive,
   - Comprehensive offline test suite (including end-to-end stdio MCP protocol verification) with 100% statement coverage across all Python modules.
   - TypeScript companion package (`ts/`) targeting the same PostScan Mail REST API.
 
-[Unreleased]: https://github.com/thoughtpunch/postscanmail/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/thoughtpunch/postscanmail/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.3.0
 [0.2.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.2.0
 [0.1.0]: https://github.com/thoughtpunch/postscanmail/releases/tag/v0.1.0

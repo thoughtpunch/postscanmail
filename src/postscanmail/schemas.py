@@ -618,9 +618,21 @@ def mail_item_document(
     row: sqlite3.Row | dict[str, Any],
     storage_info: dict[str, Any] | None = None,
     extraction: dict[str, Any] | None = None,
+    *,
+    data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Project a local Store item row into a PhysicalMailItem JSON Schema-conformant document."""
+    from .store import resolve_media_path
+
     d = dict(row)
+
+    def _has_media(col: str) -> bool:
+        val = d.get(col)
+        if not val:
+            return False
+        if data_dir is not None:
+            return resolve_media_path(data_dir, val, rel_dir=d.get("dir")) is not None
+        return Path(val).is_file()
     raw_summary = d.get("ai_summary")
     decoded = json.loads(raw_summary) if isinstance(raw_summary, str) else raw_summary
     if decoded is None:
@@ -649,9 +661,9 @@ def mail_item_document(
         "ai_summary_version": d.get("ai_summary_version"),
         "archive": {
             "dir": d.get("dir"),
-            "has_pdf": bool(d.get("pdf_path") and Path(d["pdf_path"]).is_file()),
-            "has_cover": bool(d.get("cover_path") and Path(d["cover_path"]).is_file()),
-            "has_text": bool(d.get("text_path") and Path(d["text_path"]).is_file()),
+            "has_pdf": _has_media("pdf_path"),
+            "has_cover": _has_media("cover_path"),
+            "has_text": _has_media("text_path"),
             "pages": d.get("pages"),
             "text_chars": d.get("text_chars"),
             "ocr_engine": ocr_engine,
