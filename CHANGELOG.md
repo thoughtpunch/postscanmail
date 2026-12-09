@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-09
+
+### Fixed
+
+- **Official MCP Registry Ownership Metadata (`server.json`, `README.md`, `Dockerfile`)**:
+  - Shortened `server.json` `description` to `<= 100` characters to satisfy Official MCP Registry schema validation (`mcp-publisher validate server.json`).
+  - Added `<!-- mcp-name: io.github.thoughtpunch/postscanmail-mcp -->` to `README.md` (PyPI README ownership verification) and `io.modelcontextprotocol.server.name="io.github.thoughtpunch/postscanmail-mcp"` OCI label to `Dockerfile` (GHCR package ownership verification).
+
 ## [0.3.0] - 2026-12-09
 
 ### Added
@@ -101,7 +109,8 @@ Initial public open-source release of `postscanmail` — CLI, local OCR archive,
   - Comprehensive offline test suite (including end-to-end stdio MCP protocol verification) with 100% statement coverage across all Python modules.
   - TypeScript companion package (`ts/`) targeting the same PostScan Mail REST API.
 
-[Unreleased]: https://github.com/thoughtpunch/postscanmail-mcp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/thoughtpunch/postscanmail-mcp/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.3.1
 [0.3.0]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.3.0
 [0.2.0]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.2.0
 [0.1.0]: https://github.com/thoughtpunch/postscanmail-mcp/releases/tag/v0.1.0

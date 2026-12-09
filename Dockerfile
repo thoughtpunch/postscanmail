@@ -45,7 +45,8 @@ LABEL org.opencontainers.image.title="postscanmail-mcp" \
       org.opencontainers.image.url="https://github.com/thoughtpunch/postscanmail-mcp" \
       org.opencontainers.image.source="https://github.com/thoughtpunch/postscanmail-mcp" \
       org.opencontainers.image.documentation="https://github.com/thoughtpunch/postscanmail-mcp/blob/main/docs/DOCKER.md" \
-      org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later AND Apache-2.0"
+      org.opencontainers.image.licenses="MIT AND GPL-2.0-or-later AND Apache-2.0" \
+      io.modelcontextprotocol.server.name="io.github.thoughtpunch/postscanmail-mcp"
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
