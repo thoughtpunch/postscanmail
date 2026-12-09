@@ -22,7 +22,7 @@
         "/absolute/path/to/postscanmail.env:/run/secrets/postscanmail_env:ro",
         "-v",
         "/absolute/path/to/postscanmail-archive:/data",
-        "ghcr.io/thoughtpunch/postscanmail-mcp:0.3.0"
+        "ghcr.io/thoughtpunch/postscanmail-mcp:0.3.1"
       ]
     }
   }
