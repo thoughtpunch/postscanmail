@@ -64,15 +64,7 @@ jobs:
             uv pip install --python /tmp/venv-smoke/bin/python "$artifact"
             GOT=$(/tmp/venv-smoke/bin/psm --version)
             test "$GOT" = "psm, version ${VERSION}"
-            /tmp/venv-smoke/bin/python -c "
-            from pathlib import Path
-            import postscanmail
-            from postscanmail import mcp_server
-            assert postscanmail.__version__ == '${VERSION}'
-            assert mcp_server.server.name == 'postscanmail'
-            assert mcp_server.server.title == 'Unofficial MCP Server for PostScan Mail'
-            assert Path(postscanmail.__file__).with_name('vision_ocr.swift').is_file()
-            "
+            /tmp/venv-smoke/bin/python -c "from pathlib import Path; import postscanmail; from postscanmail import mcp_server; assert postscanmail.__version__ == '${VERSION}'; assert mcp_server.server.name == 'postscanmail'; assert mcp_server.server.title == 'Unofficial MCP Server for PostScan Mail'; assert Path(postscanmail.__file__).with_name('vision_ocr.swift').is_file()"
           done
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7
